@@ -1,5 +1,3 @@
-name: Build Raspisota APK
-
 on:
   push:
   workflow_dispatch:
@@ -182,8 +180,8 @@ jobs:
           cat << 'EOF' > app/src/main/res/drawable/btn_mini_skip_bg.xml
           <?xml version="1.0" encoding="utf-8"?>
           <shape xmlns:android="http://schemas.android.com/apk/res/android">
-              <solid android:color="#191B22" />
-              <stroke android:width="1dp" android:color="#2F3542" />
+              <solid android:color="#2B1418" />
+              <stroke android:width="1dp" android:color="#E85D6C" />
               <corners android:radius="8dp" />
           </shape>
           EOF
@@ -231,9 +229,9 @@ jobs:
                       android:layout_width="wrap_content"
                       android:layout_height="wrap_content"
                       android:background="@drawable/btn_mini_skip_bg"
-                      android:paddingStart="7dp"
+                      android:paddingStart="8dp"
                       android:paddingTop="2dp"
-                      android:paddingEnd="7dp"
+                      android:paddingEnd="8dp"
                       android:paddingBottom="2dp"
                       android:letterSpacing="0.06"
                       android:text="СКИП"
@@ -553,6 +551,39 @@ jobs:
                   }
               }
 
+              fun hasTodayChanges(context: Context): Boolean {
+                  val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all
+                  val today = LocalDate.now().toString()
+                  return prefs.any { (k, v) ->
+                      (k.startsWith("skip_${today}_") && v == true) ||
+                      (k.startsWith("rep_${today}_") && v is String && v.isNotBlank())
+                  }
+              }
+
+              fun resetTodayAll(context: Context) {
+                  val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                  val today = LocalDate.now().toString()
+                  val editor = prefs.edit()
+                  for (k in prefs.all.keys) {
+                      if (k.startsWith("skip_${today}_") || k.startsWith("rep_${today}_")) {
+                          editor.remove(k)
+                      }
+                  }
+                  editor.apply()
+              }
+
+              fun formatDayForShare(context: Context, dayOfWeek: Int, isToday: Boolean): String {
+                  val list = getForDay(context, dayOfWeek, applyTodayReplacements = isToday)
+                      .filter { !isToday || !isSkippedToday(context, it.id) }
+                  val header = "11А • ${dayNameRu(dayOfWeek)}"
+                  if (list.isEmpty()) return "$header\nЗанятий нет"
+                  val lines = list.map { slot ->
+                      val room = if (slot.room.isNotBlank()) " (каб. ${slot.room})" else ""
+                      "${slot.numberLabel}. ${slot.subject} — ${slot.timeRange()}$room"
+                  }
+                  return "$header\n" + lines.joinToString("\n")
+              }
+
               fun dayNameRu(dayOfWeek: Int): String = when (dayOfWeek) {
                   1 -> "ПОНЕДЕЛЬНИК"
                   2 -> "ВТОРНИК"
@@ -809,6 +840,9 @@ jobs:
 
           import android.app.Activity
           import android.app.Dialog
+          import android.content.ClipData
+          import android.content.ClipboardManager
+          import android.content.Context
           import android.graphics.Color
           import android.graphics.Paint
           import android.graphics.Typeface
@@ -845,6 +879,7 @@ jobs:
               private lateinit var tvBannerSub: TextView
               private lateinit var pbDayProgress: ProgressBar
               private lateinit var tvDayProgressLabel: TextView
+              private lateinit var btnResetToday: TextView
               private lateinit var lessonsContainer: LinearLayout
 
               private val ticker = object : Runnable {
@@ -930,7 +965,7 @@ jobs:
                   pbDayProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
                       max = 100
                       progress = 0
-                      progressDrawable.setTint(Color.parseColor("#88C9A1"))
+                      progressDrawable?.setTint(Color.parseColor("#88C9A1"))
                   }
                   val pbLp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 12).apply {
                       topMargin = 14
@@ -977,13 +1012,55 @@ jobs:
                   }
                   root.addView(daysRow)
 
-                  val tvHint = TextView(this).apply {
-                      text = "Зажми карточку для действий (скип, долг, замена)"
-                      setTextColor(Color.parseColor("#6D7380"))
-                      textSize = 10.5f
+                  val hintRow = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
                       setPadding(4, 0, 4, 12)
                   }
-                  root.addView(tvHint)
+                  val tvHint = TextView(this).apply {
+                      text = "Зажми карточку для действий"
+                      setTextColor(Color.parseColor("#6D7380"))
+                      textSize = 10.5f
+                      layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                  }
+                  btnResetToday = TextView(this).apply {
+                      text = "СБРОС ДНЯ"
+                      setTextColor(Color.parseColor("#E85D6C"))
+                      textSize = 9.5f
+                      letterSpacing = 0.06f
+                      setTypeface(null, Typeface.BOLD)
+                      setPadding(14, 6, 14, 6)
+                      background = makeBg("#231417", "#E85D6C", 12f)
+                      visibility = View.GONE
+                      setOnClickListener {
+                          it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                          ScheduleRepository.resetTodayAll(this@MainActivity)
+                          ScheduleWidgetProvider.updateAllWidgets(this@MainActivity)
+                          renderDay()
+                          Toast.makeText(this@MainActivity, "Скипы и замены за сегодня сброшены", Toast.LENGTH_SHORT).show()
+                      }
+                  }
+                  val btnCopyDay = TextView(this).apply {
+                      text = "КОПИРОВАТЬ"
+                      setTextColor(Color.parseColor("#B8BEC9"))
+                      textSize = 9.5f
+                      letterSpacing = 0.06f
+                      setTypeface(null, Typeface.BOLD)
+                      setPadding(14, 6, 14, 6)
+                      background = makeBg("#14171F", "#2A2F3B", 12f)
+                      setOnClickListener {
+                          it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                          val todayDow = LocalDate.now().dayOfWeek.value
+                          val text = ScheduleRepository.formatDayForShare(this@MainActivity, selectedDay, selectedDay == todayDow)
+                          val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                          cm.setPrimaryClip(ClipData.newPlainText("schedule", text))
+                          Toast.makeText(this@MainActivity, "Расписание скопировано", Toast.LENGTH_SHORT).show()
+                      }
+                  }
+                  hintRow.addView(tvHint)
+                  hintRow.addView(btnResetToday, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = 8 })
+                  hintRow.addView(btnCopyDay)
+                  root.addView(hintRow)
 
                   val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
                   lessonsContainer = LinearLayout(this).apply {
@@ -1006,6 +1083,9 @@ jobs:
                   val now = LocalTime.now()
                   val nowMin = now.hour * 60 + now.minute
                   val nowSecTotal = now.hour * 3600 + now.minute * 60 + now.second
+
+                  val isViewingToday = (selectedDay == todayDow)
+                  btnResetToday.visibility = if (isViewingToday && ScheduleRepository.hasTodayChanges(this)) View.VISIBLE else View.GONE
 
                   val todayLessons = if (todayDow in 1..6) {
                       ScheduleRepository.getForDay(this, todayDow, applyTodayReplacements = true)
@@ -1087,7 +1167,6 @@ jobs:
                   }
 
                   lessonsContainer.removeAllViews()
-                  val isViewingToday = (selectedDay == todayDow)
                   val list = ScheduleRepository.getForDay(this, selectedDay, applyTodayReplacements = isViewingToday)
 
                   for (slot in list) {
@@ -1098,7 +1177,7 @@ jobs:
                       val hasDebt = debtNote.isNotBlank()
 
                       val strokeHex = when {
-                          skipped -> "#3A2229"
+                          skipped -> "#E85D6C"
                           isNow -> if (slot.isExtra) "#E88CA8" else "#7EB6D9"
                           slot.isReplaced -> "#88C9A1"
                           hasDebt -> "#E8C368"
@@ -1134,12 +1213,12 @@ jobs:
                           setTextColor(Color.parseColor("#FFFFFF"))
                           background = makeBg(
                               when {
-                                  skipped -> "#28171C"
+                                  skipped -> "#2B1418"
                                   slot.isReplaced -> "#16241D"
                                   slot.isExtra -> "#24181E"
                                   else -> "#181B22"
                               },
-                              "#282D3A", 14f
+                              if (skipped) "#E85D6C" else "#282D3A", 14f
                           )
                       }
                       card.addView(tvNum, LinearLayout.LayoutParams(84, 84))
@@ -1157,8 +1236,7 @@ jobs:
                           if (skipped) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
                       }
                       val roomStr = if (slot.room.isNotBlank()) "  •  каб. ${slot.room}" else ""
-                      val debtLine = if (hasDebt) "
-Долг: $debtNote" else ""
+                      val debtLine = if (hasDebt) "\nДолг: $debtNote" else ""
                       val tvTime = TextView(this).apply {
                           text = "${slot.timeRange()}$roomStr$debtLine"
                           setTextColor(Color.parseColor(if (hasDebt) "#E8C368" else "#B8BEC9"))
@@ -1210,8 +1288,8 @@ jobs:
                       container.addView(makeSheetButton(
                           title = if (isSkipped) "ВЕРНУТЬ В РАСПИСАНИЕ" else "СКИПНУТЬ НА СЕГОДНЯ",
                           sub = if (isSkipped) "Урок снова отобразится на виджете и в таймере" else "Убрать только на сегодня, завтра вернётся сам",
-                          fillHex = if (isSkipped) "#15231C" else "#23161B",
-                          strokeHex = if (isSkipped) "#88C9A1" else "#E88CA8"
+                          fillHex = if (isSkipped) "#15231C" else "#2B1418",
+                          strokeHex = if (isSkipped) "#88C9A1" else "#E85D6C"
                       ) {
                           ScheduleRepository.toggleSkipToday(this, slot.id)
                           ScheduleWidgetProvider.updateAllWidgets(this)
@@ -1222,8 +1300,8 @@ jobs:
                       container.addView(makeSheetButton(
                           title = "УЙТИ РАНЬШЕ (СКИПНУТЬ ВСЁ ПОСЛЕ)",
                           sub = "Отменить все оставшиеся уроки и допы после этого",
-                          fillHex = "#1A1822",
-                          strokeHex = "#9B8CE8"
+                          fillHex = "#24141A",
+                          strokeHex = "#E85D6C"
                       ) {
                           ScheduleRepository.skipAllAfterToday(this, slot.dayOfWeek, slot.id)
                           ScheduleWidgetProvider.updateAllWidgets(this)
@@ -1272,8 +1350,8 @@ jobs:
                       container.addView(makeSheetButton(
                           title = "УДАЛИТЬ ЭТОТ ДОП НАВСЕГДА",
                           sub = "Убрать добавленное занятие из расписания",
-                          fillHex = "#261417",
-                          strokeHex = "#E8687A"
+                          fillHex = "#2B1418",
+                          strokeHex = "#E85D6C"
                       ) {
                           ScheduleRepository.removeCustomExtra(this, slot.id)
                           ScheduleWidgetProvider.updateAllWidgets(this)
