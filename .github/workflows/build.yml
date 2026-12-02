@@ -1,0 +1,1197 @@
+name: Build Raspisota APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clean workspace
+        run: rm -rf *
+
+      - name: Generate project structure
+        run: |
+          mkdir -p app/src/main/java/com/sava/egeschedule
+          mkdir -p app/src/main/res/layout
+          mkdir -p app/src/main/res/drawable
+          mkdir -p app/src/main/res/xml
+
+          cat << 'EOF' > gradle.properties
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2048m
+          EOF
+
+          cat << 'EOF' > settings.gradle.kts
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "RaspisotaApp"
+          include(":app")
+          EOF
+
+          cat << 'EOF' > build.gradle.kts
+          plugins {
+              id("com.android.application") version "8.2.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.22" apply false
+          }
+          EOF
+
+          cat << 'EOF' > app/build.gradle.kts
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+          android {
+              namespace = "com.sava.egeschedule"
+              compileSdk = 34
+              defaultConfig {
+                  applicationId = "com.sava.egeschedule"
+                  minSdk = 26
+                  targetSdk = 34
+                  versionCode = 3
+                  versionName = "3.0"
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+          dependencies {
+              implementation("androidx.core:core-ktx:1.12.0")
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/ic_launcher.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path
+                  android:fillColor="#0C0D0F"
+                  android:pathData="M0,0h108v108h-108z" />
+              <path
+                  android:fillColor="#00000000"
+                  android:strokeColor="#2A2F3B"
+                  android:strokeWidth="1.5"
+                  android:pathData="M24,18 L84,18 Q90,18 90,24 L90,84 Q90,90 84,90 L24,90 Q18,90 18,84 L18,24 Q18,18 24,18 Z" />
+              <path
+                  android:fillColor="#00000000"
+                  android:strokeColor="#FFFFFF"
+                  android:strokeWidth="4.2"
+                  android:strokeLineCap="round"
+                  android:pathData="M34,38 L74,38" />
+              <path
+                  android:fillColor="#00000000"
+                  android:strokeColor="#FFFFFF"
+                  android:strokeWidth="4.2"
+                  android:strokeLineCap="round"
+                  android:pathData="M46,54 L74,54" />
+              <path
+                  android:fillColor="#00000000"
+                  android:strokeColor="#FFFFFF"
+                  android:strokeWidth="4.2"
+                  android:strokeLineCap="round"
+                  android:pathData="M34,70 L64,70" />
+              <path
+                  android:fillColor="#E88CA8"
+                  android:pathData="M36,54 m-4.5,0 a4.5,4.5 0 1,0 9,0 a4.5,4.5 0 1,0 -9,0" />
+              <path
+                  android:fillColor="#88C9A1"
+                  android:pathData="M72,70 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+          </vector>
+          EOF
+
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:allowBackup="true"
+                  android:icon="@drawable/ic_launcher"
+                  android:roundIcon="@drawable/ic_launcher"
+                  android:label="Расписота"
+                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:screenOrientation="portrait">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <receiver
+                      android:name=".ScheduleWidgetProvider"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                          <action android:name="com.sava.egeschedule.ACTION_SKIP_CURRENT" />
+                          <action android:name="com.sava.egeschedule.ACTION_REFRESH" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.appwidget.provider"
+                          android:resource="@xml/widget_info" />
+                  </receiver>
+              </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/xml/widget_info.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+              android:minWidth="250dp"
+              android:minHeight="130dp"
+              android:targetCellWidth="4"
+              android:targetCellHeight="2"
+              android:updatePeriodMillis="1800000"
+              android:initialLayout="@layout/widget_layout"
+              android:resizeMode="horizontal|vertical"
+              android:widgetCategory="home_screen" />
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/widget_bg.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android">
+              <solid android:color="#F40C0D0F" />
+              <stroke android:width="1dp" android:color="#242830" />
+              <corners android:radius="20dp" />
+          </shape>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/drawable/btn_skip_bg.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android">
+              <solid android:color="#1D181C" />
+              <stroke android:width="1dp" android:color="#E88CA8" />
+              <corners android:radius="10dp" />
+          </shape>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/layout/widget_layout.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:id="@+id/widget_root"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="@drawable/widget_bg"
+              android:orientation="vertical"
+              android:padding="14dp">
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:gravity="center_vertical"
+                  android:orientation="horizontal">
+
+                  <TextView
+                      android:id="@+id/tv_w_day"
+                      android:layout_width="0dp"
+                      android:layout_height="wrap_content"
+                      android:layout_weight="1"
+                      android:letterSpacing="0.08"
+                      android:text="РАСПИСОТА • 11А"
+                      android:textColor="#B8BEC9"
+                      android:textSize="10sp"
+                      android:textStyle="bold" />
+
+                  <TextView
+                      android:id="@+id/tv_w_status"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:letterSpacing="0.06"
+                      android:text="УРОК 1 ИЗ 8"
+                      android:textColor="#88C9A1"
+                      android:textSize="10sp"
+                      android:textStyle="bold" />
+              </LinearLayout>
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="0dp"
+                  android:layout_weight="1"
+                  android:gravity="center_vertical"
+                  android:orientation="horizontal"
+                  android:paddingTop="4dp">
+
+                  <LinearLayout
+                      android:layout_width="0dp"
+                      android:layout_height="wrap_content"
+                      android:layout_weight="1"
+                      android:orientation="vertical">
+
+                      <TextView
+                          android:id="@+id/tv_w_title"
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:ellipsize="end"
+                          android:maxLines="1"
+                          android:text="Математика (Алг.)"
+                          android:textColor="#FFFFFF"
+                          android:textSize="16sp"
+                          android:textStyle="bold" />
+
+                      <TextView
+                          android:id="@+id/tv_w_sub"
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:paddingTop="2dp"
+                          android:text="08:30 – 09:00  •  каб. 35"
+                          android:textColor="#FFFFFF"
+                          android:textSize="11sp" />
+                  </LinearLayout>
+
+                  <TextView
+                      android:id="@+id/btn_w_skip"
+                      android:layout_width="64dp"
+                      android:layout_height="30dp"
+                      android:background="@drawable/btn_skip_bg"
+                      android:gravity="center"
+                      android:letterSpacing="0.08"
+                      android:text="СКИП"
+                      android:textColor="#FFFFFF"
+                      android:textSize="10sp"
+                      android:textStyle="bold" />
+              </LinearLayout>
+
+              <ProgressBar
+                  android:id="@+id/pb_w_progress"
+                  style="?android:attr/progressBarStyleHorizontal"
+                  android:layout_width="match_parent"
+                  android:layout_height="6dp"
+                  android:max="100"
+                  android:progress="0"
+                  android:progressBackgroundTint="#1E222B"
+                  android:progressTint="#E88CA8" />
+
+              <TextView
+                  android:id="@+id/tv_w_next"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:ellipsize="end"
+                  android:maxLines="1"
+                  android:paddingTop="7dp"
+                  android:text="Далее: Математика (Алг.) в 09:20 (каб. 37)"
+                  android:textColor="#B8BEC9"
+                  android:textSize="11sp" />
+          </LinearLayout>
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/sava/egeschedule/ScheduleData.kt
+          package com.sava.egeschedule
+
+          import android.content.Context
+          import java.time.LocalDate
+
+          data class LessonSlot(
+              val id: String,
+              val dayOfWeek: Int,
+              val numberLabel: String,
+              val subject: String,
+              val room: String,
+              val startMin: Int,
+              val endMin: Int,
+              val isExtra: Boolean = false,
+              val isReplaced: Boolean = false
+          ) {
+              fun timeRange(): String = "${formatMin(startMin)} – ${formatMin(endMin)}"
+
+              companion object {
+                  fun parseMin(hhmm: String): Int {
+                      val parts = hhmm.trim().split(":")
+                      return (parts.getOrNull(0)?.toIntOrNull() ?: 0) * 60 + (parts.getOrNull(1)?.toIntOrNull() ?: 0)
+                  }
+                  fun formatMin(totalMin: Int): String {
+                      val h = (totalMin / 60).coerceIn(0, 23)
+                      val m = (totalMin % 60).coerceIn(0, 59)
+                      return String.format("%02d:%02d", h, m)
+                  }
+              }
+          }
+
+          object ScheduleRepository {
+              private const val PREFS = "ege_schedule_prefs"
+
+              private fun bellStandard(num: Int): Pair<Int, Int> = when (num) {
+                  1 -> LessonSlot.parseMin("08:30") to LessonSlot.parseMin("09:00")
+                  2 -> LessonSlot.parseMin("09:20") to LessonSlot.parseMin("09:55")
+                  3 -> LessonSlot.parseMin("10:15") to LessonSlot.parseMin("10:50")
+                  4 -> LessonSlot.parseMin("11:10") to LessonSlot.parseMin("11:45")
+                  5 -> LessonSlot.parseMin("12:00") to LessonSlot.parseMin("12:35")
+                  6 -> LessonSlot.parseMin("12:50") to LessonSlot.parseMin("13:25")
+                  7 -> LessonSlot.parseMin("13:40") to LessonSlot.parseMin("14:15")
+                  8 -> LessonSlot.parseMin("14:25") to LessonSlot.parseMin("15:00")
+                  else -> 0 to 0
+              }
+
+              private fun bellTueThu(num: Int): Pair<Int, Int> = when (num) {
+                  1 -> LessonSlot.parseMin("08:30") to LessonSlot.parseMin("09:05")
+                  2 -> LessonSlot.parseMin("09:25") to LessonSlot.parseMin("10:00")
+                  3 -> LessonSlot.parseMin("10:20") to LessonSlot.parseMin("10:55")
+                  4 -> LessonSlot.parseMin("11:15") to LessonSlot.parseMin("11:50")
+                  5 -> LessonSlot.parseMin("12:05") to LessonSlot.parseMin("12:40")
+                  6 -> LessonSlot.parseMin("12:55") to LessonSlot.parseMin("13:30")
+                  7 -> LessonSlot.parseMin("13:45") to LessonSlot.parseMin("14:20")
+                  8 -> LessonSlot.parseMin("14:30") to LessonSlot.parseMin("15:05")
+                  else -> 0 to 0
+              }
+
+              private fun std(id: String, day: Int, num: Int, subj: String, room: String, extra: Boolean = false): LessonSlot {
+                  val (s, e) = if (day == 2 || day == 4) bellTueThu(num) else bellStandard(num)
+                  return LessonSlot(id, day, if (extra) "ДОП" else "$num", subj, room, s, e, extra)
+              }
+
+              val baseSchedule11A = listOf(
+                  // ПОНЕДЕЛЬНИК (1)
+                  std("mon_1", 1, 1, "Разговор о важном", ""),
+                  std("mon_2", 1, 2, "Ин.яз / Инф", "27Б / 43"),
+                  std("mon_3", 1, 3, "Инф / Ин.яз", "43 / 26Б"),
+                  std("mon_4", 1, 4, "ОБЗР", "16Б"),
+                  std("mon_5", 1, 5, "Математика (ВиС)", "35"),
+                  std("mon_6", 1, 6, "География", "29Б"),
+
+                  // ВТОРНИК (2)
+                  std("tue_1", 2, 1, "Математика (Геом.)", "35А"),
+                  std("tue_2", 2, 2, "Математика (Геом.)", "35А"),
+                  std("tue_3", 2, 3, "Обществознание", "44А"),
+                  std("tue_4", 2, 4, "Обществознание", "44А"),
+                  std("tue_5", 2, 5, "Ин.яз / Инф", "27Б / 43"),
+                  std("tue_6", 2, 6, "Инф / Ин.яз", "43 / 26Б"),
+                  std("tue_7", 2, 7, "Физкультура", "зал"),
+                  std("tue_8", 2, 8, "Физкультура", "зал"),
+
+                  // СРЕДА (3)
+                  std("wed_1", 3, 1, "Математика (Алг.)", "35"),
+                  std("wed_2", 3, 2, "Математика (Алг.)", "37"),
+                  std("wed_3", 3, 3, "Русский язык", "21А"),
+                  std("wed_4", 3, 4, "Русский язык", "21А"),
+                  std("wed_5", 3, 5, "История", "44"),
+                  std("wed_6", 3, 6, "История", "44"),
+                  std("wed_7", 3, 7, "Физика", "37А"),
+                  std("wed_8", 3, 8, "Физика", "37А"),
+
+                  // ЧЕТВЕРГ (4)
+                  std("thu_1", 4, 1, "Информатика", "43"),
+                  std("thu_2", 4, 2, "Литература", "21А"),
+                  std("thu_3", 4, 3, "Математика (Геом.)", "35"),
+                  std("thu_4", 4, 4, "Ин.яз / Инф", "27Б / 43"),
+                  std("thu_5", 4, 5, "Инф / Ин.яз", "43 / 26Б"),
+                  std("thu_6", 4, 6, "Математика (Реш.гео)", "35А"),
+                  std("thu_7_dop", 4, 7, "Доп: Русский язык", "21А", extra = true),
+
+                  // ПЯТНИЦА (5)
+                  LessonSlot("fri_0_dop", 5, "ДОП", "Доп: Физика", "37А", LessonSlot.parseMin("08:00"), LessonSlot.parseMin("08:50"), isExtra = true),
+                  std("fri_1", 5, 1, "Занятие (кл. час)", "35"),
+                  std("fri_2", 5, 2, "Информатика", "43"),
+                  std("fri_3", 5, 3, "Математика (Алг.)", "35"),
+                  std("fri_4", 5, 4, "Математика (Алг.)", "35"),
+                  std("fri_5", 5, 5, "Биология", "29Б"),
+                  std("fri_6", 5, 6, "Химия", "38Б"),
+                  std("fri_7", 5, 7, "Литература", "21А"),
+                  std("fri_8", 5, 8, "Литература", "21А"),
+
+                  // СУББОТА (6)
+                  LessonSlot("sat_1_dop", 6, "ДОП", "Доп: Математика", "", LessonSlot.parseMin("09:00"), LessonSlot.parseMin("11:00"), isExtra = true),
+                  LessonSlot("sat_2_dop", 6, "ДОП", "Доп: Физика", "", LessonSlot.parseMin("12:00"), LessonSlot.parseMin("14:00"), isExtra = true)
+              )
+
+              fun getCustomExtras(context: Context): List<LessonSlot> {
+                  val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("custom_extras", "") ?: ""
+                  if (raw.isBlank()) return emptyList()
+                  return raw.split(";;").mapNotNull { line ->
+                      val p = line.split("|")
+                      if (p.size >= 6) {
+                          LessonSlot(p[0], p[1].toIntOrNull() ?: 1, "ДОП", p[2], p[3], p[4].toIntOrNull() ?: 0, p[5].toIntOrNull() ?: 0, true)
+                      } else null
+                  }
+              }
+
+              fun addCustomExtra(context: Context, day: Int, subj: String, room: String, startMin: Int, endMin: Int) {
+                  val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                  val existing = prefs.getString("custom_extras", "") ?: ""
+                  val id = "custom_${System.currentTimeMillis()}"
+                  val entry = "$id|$day|${subj.replace("|", " ")}|${room.replace("|", " ")}|$startMin|$endMin"
+                  val updated = if (existing.isBlank()) entry else "$existing;;$entry"
+                  prefs.edit().putString("custom_extras", updated).apply()
+              }
+
+              fun removeCustomExtra(context: Context, id: String) {
+                  val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                  val filtered = getCustomExtras(context).filter { it.id != id }
+                      .joinToString(";;") { "${it.id}|${it.dayOfWeek}|${it.subject}|${it.room}|${it.startMin}|${it.endMin}" }
+                  prefs.edit().putString("custom_extras", filtered).apply()
+              }
+
+              fun setReplacementToday(context: Context, lessonId: String, newSubj: String, newRoom: String) {
+                  val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                  val key = "rep_${LocalDate.now()}_$lessonId"
+                  prefs.edit().putString(key, "${newSubj.replace("|", " ")}|${newRoom.replace("|", " ")}").apply()
+              }
+
+              fun clearReplacementToday(context: Context, lessonId: String) {
+                  val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                  prefs.edit().remove("rep_${LocalDate.now()}_$lessonId").apply()
+              }
+
+              fun getForDay(context: Context, dayOfWeek: Int, applyTodayReplacements: Boolean = false): List<LessonSlot> {
+                  val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                  val todayPrefix = "rep_${LocalDate.now()}_"
+                  return (baseSchedule11A + getCustomExtras(context))
+                      .filter { it.dayOfWeek == dayOfWeek }
+                      .map { slot ->
+                          if (applyTodayReplacements) {
+                              val rep = prefs.getString("$todayPrefix${slot.id}", null)
+                              if (rep != null) {
+                                  val parts = rep.split("|")
+                                  slot.copy(
+                                      subject = parts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: slot.subject,
+                                      room = parts.getOrNull(1) ?: slot.room,
+                                      isReplaced = true
+                                  )
+                              } else slot
+                          } else slot
+                      }
+                      .sortedBy { it.startMin }
+              }
+
+              private fun normSubjectKey(subject: String): String {
+                  return subject.substringBefore("(").replace("Доп:", "").trim().lowercase()
+              }
+
+              fun getDebtNote(context: Context, subject: String): String {
+                  val key = "debt_${normSubjectKey(subject)}"
+                  return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key, "") ?: ""
+              }
+
+              fun setDebtNote(context: Context, subject: String, note: String) {
+                  val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                  val norm = normSubjectKey(subject)
+                  val key = "debt_$norm"
+                  val labelKey = "debt_label_$norm"
+                  if (note.isBlank()) {
+                      prefs.edit().remove(key).remove(labelKey).apply()
+                  } else {
+                      val cleanLabel = subject.substringBefore("(").replace("Доп:", "").trim()
+                      prefs.edit().putString(key, note.trim()).putString(labelKey, cleanLabel).apply()
+                  }
+              }
+
+              fun getAllDebts(context: Context): List<Pair<String, String>> {
+                  val all = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all
+                  val result = mutableListOf<Pair<String, String>>()
+                  for ((k, v) in all) {
+                      if (k.startsWith("debt_") && !k.startsWith("debt_label_") && v is String && v.isNotBlank()) {
+                          val norm = k.removePrefix("debt_")
+                          val label = (all["debt_label_$norm"] as? String) ?: norm.replaceFirstChar { it.uppercase() }
+                          result.add(label to v)
+                      }
+                  }
+                  return result
+              }
+
+              fun isSkippedToday(context: Context, lessonId: String): Boolean {
+                  val todayKey = "skip_${LocalDate.now()}_$lessonId"
+                  return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(todayKey, false)
+              }
+
+              fun toggleSkipToday(context: Context, lessonId: String) {
+                  val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                  val todayKey = "skip_${LocalDate.now()}_$lessonId"
+                  prefs.edit().putBoolean(todayKey, !prefs.getBoolean(todayKey, false)).apply()
+              }
+
+              fun dayNameRu(dayOfWeek: Int): String = when (dayOfWeek) {
+                  1 -> "ПОНЕДЕЛЬНИК"
+                  2 -> "ВТОРНИК"
+                  3 -> "СРЕДА"
+                  4 -> "ЧЕТВЕРГ"
+                  5 -> "ПЯТНИЦА"
+                  6 -> "СУББОТА"
+                  else -> "ВОСКРЕСЕНЬЕ"
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/sava/egeschedule/ScheduleWidgetProvider.kt
+          package com.sava.egeschedule
+
+          import android.app.PendingIntent
+          import android.appwidget.AppWidgetManager
+          import android.appwidget.AppWidgetProvider
+          import android.content.ComponentName
+          import android.content.Context
+          import android.content.Intent
+          import android.graphics.Color
+          import android.view.View
+          import android.widget.RemoteViews
+          import java.time.LocalDate
+          import java.time.LocalTime
+
+          class ScheduleWidgetProvider : AppWidgetProvider() {
+
+              override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+                  for (id in appWidgetIds) updateWidget(context, appWidgetManager, id)
+              }
+
+              override fun onReceive(context: Context, intent: Intent) {
+                  super.onReceive(context, intent)
+                  when (intent.action) {
+                      ACTION_SKIP_CURRENT -> {
+                          val targetId = intent.getStringExtra("lesson_id")
+                          if (!targetId.isNullOrEmpty()) {
+                              ScheduleRepository.toggleSkipToday(context, targetId)
+                          }
+                          updateAllWidgets(context)
+                      }
+                      ACTION_REFRESH -> updateAllWidgets(context)
+                  }
+              }
+
+              companion object {
+                  const val ACTION_SKIP_CURRENT = "com.sava.egeschedule.ACTION_SKIP_CURRENT"
+                  const val ACTION_REFRESH = "com.sava.egeschedule.ACTION_REFRESH"
+
+                  fun updateAllWidgets(context: Context) {
+                      val manager = AppWidgetManager.getInstance(context)
+                      val ids = manager.getAppWidgetIds(ComponentName(context, ScheduleWidgetProvider::class.java))
+                      for (id in ids) updateWidget(context, manager, id)
+                  }
+
+                  fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
+                      val views = RemoteViews(context.packageName, R.layout.widget_layout)
+                      val today = LocalDate.now()
+                      val dow = today.dayOfWeek.value
+                      val now = LocalTime.now()
+                      val nowMin = now.hour * 60 + now.minute
+
+                      views.setTextViewText(R.id.tv_w_day, "11А  •  ${ScheduleRepository.dayNameRu(dow)}")
+
+                      val openIntent = PendingIntent.getActivity(
+                          context, 0, Intent(context, MainActivity::class.java),
+                          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                      )
+                      views.setOnClickPendingIntent(R.id.widget_root, openIntent)
+
+                      val activeLessons = if (dow in 1..6) {
+                          ScheduleRepository.getForDay(context, dow, applyTodayReplacements = true)
+                              .filter { !ScheduleRepository.isSkippedToday(context, it.id) }
+                      } else emptyList()
+
+                      val current = activeLessons.firstOrNull { nowMin >= it.startMin && nowMin < it.endMin }
+                      val next = activeLessons.firstOrNull { it.startMin > nowMin }
+
+                      if (current != null) {
+                          val leftMin = (current.endMin - nowMin).coerceAtLeast(1)
+                          val totalDur = (current.endMin - current.startMin).coerceAtLeast(1)
+                          val elapsed = (nowMin - current.startMin).coerceIn(0, totalDur)
+                          val pct = (elapsed * 100) / totalDur
+
+                          val hasDebt = ScheduleRepository.getDebtNote(context, current.subject).isNotBlank()
+                          val debtTag = if (hasDebt) " • ДОЛГ" else ""
+                          val idx = activeLessons.indexOf(current) + 1
+                          val prefix = when {
+                              current.isReplaced -> "ЗАМЕНА"
+                              current.isExtra -> "ДОП"
+                              else -> "УРОК $idx/${activeLessons.size}"
+                          }
+                          views.setTextViewText(R.id.tv_w_status, "$prefix • $leftMin МИН$debtTag")
+                          views.setTextColor(R.id.tv_w_status, Color.parseColor(
+                              when {
+                                  hasDebt -> "#E8C368"
+                                  current.isReplaced -> "#88C9A1"
+                                  current.isExtra -> "#E88CA8"
+                                  else -> "#7EB6D9"
+                              }
+                          ))
+
+                          views.setTextViewText(R.id.tv_w_title, current.subject)
+                          val roomStr = if (current.room.isNotBlank()) "  •  каб. ${current.room}" else ""
+                          views.setTextViewText(R.id.tv_w_sub, "${current.timeRange()}$roomStr")
+                          views.setProgressBar(R.id.pb_w_progress, 100, pct, false)
+
+                          val nextStr = if (next != null) {
+                              val nRoom = if (next.room.isNotBlank()) " (каб. ${next.room})" else ""
+                              "Далее: ${next.subject} в ${LessonSlot.formatMin(next.startMin)}$nRoom"
+                          } else {
+                              "Это последнее занятие на сегодня"
+                          }
+                          views.setTextViewText(R.id.tv_w_next, nextStr)
+
+                          bindSkipButton(context, views, current.id)
+                      } else if (next != null) {
+                          val waitMin = (next.startMin - nowMin).coerceAtLeast(1)
+                          val isMorning = activeLessons.firstOrNull()?.id == next.id
+                          val hasDebt = ScheduleRepository.getDebtNote(context, next.subject).isNotBlank()
+                          val debtTag = if (hasDebt) " • ДОЛГ" else ""
+
+                          views.setTextViewText(R.id.tv_w_status, if (isMorning) "ДО НАЧАЛА: $waitMin МИН$debtTag" else "ПЕРЕМЕНА • $waitMin МИН$debtTag")
+                          views.setTextColor(R.id.tv_w_status, Color.parseColor(if (hasDebt) "#E8C368" else "#88C9A1"))
+
+                          views.setTextViewText(R.id.tv_w_title, "Далее: ${next.subject}")
+                          val roomStr = if (next.room.isNotBlank()) "  •  каб. ${next.room}" else ""
+                          views.setTextViewText(R.id.tv_w_sub, "Начало в ${LessonSlot.formatMin(next.startMin)}$roomStr")
+                          views.setProgressBar(R.id.pb_w_progress, 100, 0, false)
+
+                          val afterNext = activeLessons.firstOrNull { it.startMin > next.startMin }
+                          val afterStr = if (afterNext != null) {
+                              "Потом: ${afterNext.subject} (${LessonSlot.formatMin(afterNext.startMin)})"
+                          } else {
+                              "Всего активных занятий сегодня: ${activeLessons.size}"
+                          }
+                          views.setTextViewText(R.id.tv_w_next, afterStr)
+
+                          bindSkipButton(context, views, next.id)
+                      } else {
+                          val tomorrowDow = if (dow == 7) 1 else dow + 1
+                          val tomorrowLessons = if (tomorrowDow in 1..6) ScheduleRepository.getForDay(context, tomorrowDow) else emptyList()
+                          views.setTextViewText(R.id.tv_w_status, "НА СЕГОДНЯ ВСЁ")
+                          views.setTextColor(R.id.tv_w_status, Color.parseColor("#B8BEC9"))
+
+                          if (tomorrowLessons.isNotEmpty()) {
+                              val first = tomorrowLessons.first()
+                              val rStr = if (first.room.isNotBlank()) " • каб. ${first.room}" else ""
+                              views.setTextViewText(R.id.tv_w_title, "Завтра (${ScheduleRepository.dayNameRu(tomorrowDow).take(2)}): ${first.subject}")
+                              views.setTextViewText(R.id.tv_w_sub, "К ${LessonSlot.formatMin(first.startMin)}$rStr")
+                              views.setTextViewText(R.id.tv_w_next, "Всего завтра занятий: ${tomorrowLessons.size}")
+                          } else {
+                              views.setTextViewText(R.id.tv_w_title, "Завтра выходной")
+                              views.setTextViewText(R.id.tv_w_sub, "Уроков и допов нет")
+                              views.setTextViewText(R.id.tv_w_next, "Можно выспаться")
+                          }
+                          views.setProgressBar(R.id.pb_w_progress, 100, 100, false)
+                          views.setViewVisibility(R.id.btn_w_skip, View.GONE)
+                      }
+
+                      manager.updateAppWidget(widgetId, views)
+                  }
+
+                  private fun bindSkipButton(context: Context, views: RemoteViews, lessonId: String) {
+                      views.setViewVisibility(R.id.btn_w_skip, View.VISIBLE)
+                      val skipIntent = Intent(context, ScheduleWidgetProvider::class.java).apply {
+                          action = ACTION_SKIP_CURRENT
+                          putExtra("lesson_id", lessonId)
+                      }
+                      val pending = PendingIntent.getBroadcast(
+                          context, 42, skipIntent,
+                          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                      )
+                      views.setOnClickPendingIntent(R.id.btn_w_skip, pending)
+                  }
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/sava/egeschedule/MainActivity.kt
+          package com.sava.egeschedule
+
+          import android.app.Activity
+          import android.app.AlertDialog
+          import android.graphics.Color
+          import android.graphics.Paint
+          import android.graphics.Typeface
+          import android.graphics.drawable.GradientDrawable
+          import android.os.Bundle
+          import android.os.Handler
+          import android.os.Looper
+          import android.view.Gravity
+          import android.view.HapticFeedbackConstants
+          import android.widget.ArrayAdapter
+          import android.widget.EditText
+          import android.widget.LinearLayout
+          import android.widget.ScrollView
+          import android.widget.Spinner
+          import android.widget.TextView
+          import java.time.LocalDate
+          import java.time.LocalTime
+
+          class MainActivity : Activity() {
+
+              private val handler = Handler(Looper.getMainLooper())
+              private var selectedDay = LocalDate.now().dayOfWeek.value.coerceIn(1, 6)
+
+              private val dayChips = mutableMapOf<Int, TextView>()
+              private lateinit var btnDebts: TextView
+              private lateinit var tvBannerStatus: TextView
+              private lateinit var tvBannerTitle: TextView
+              private lateinit var tvBannerSub: TextView
+              private lateinit var lessonsContainer: LinearLayout
+
+              private val ticker = object : Runnable {
+                  override fun run() {
+                      renderDay()
+                      handler.postDelayed(this, 15000L)
+                  }
+              }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+
+                  val root = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setBackgroundColor(Color.parseColor("#0C0D0F"))
+                      setPadding(42, 54, 42, 0)
+                  }
+
+                  val topBar = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                  }
+                  val tvHeader = TextView(this).apply {
+                      text = "РАСПИСОТА  •  11А"
+                      setTextColor(Color.parseColor("#FFFFFF"))
+                      textSize = 12f
+                      letterSpacing = 0.12f
+                      setTypeface(null, Typeface.BOLD)
+                      layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                  }
+                  btnDebts = TextView(this).apply {
+                      text = "ДОЛГИ"
+                      setTextColor(Color.parseColor("#FFFFFF"))
+                      textSize = 10f
+                      letterSpacing = 0.08f
+                      setTypeface(null, Typeface.BOLD)
+                      setPadding(20, 12, 20, 12)
+                      background = makeBg("#1B1914", "#E8C368", 20f)
+                      setOnClickListener { showAllDebtsDialog() }
+                  }
+                  val btnAddDop = TextView(this).apply {
+                      text = "+ ДОП"
+                      setTextColor(Color.parseColor("#FFFFFF"))
+                      textSize = 10f
+                      letterSpacing = 0.08f
+                      setTypeface(null, Typeface.BOLD)
+                      setPadding(20, 12, 20, 12)
+                      background = makeBg("#1E161B", "#E88CA8", 20f)
+                      setOnClickListener { showAddExtraDialog() }
+                  }
+                  topBar.addView(tvHeader)
+                  topBar.addView(btnDebts, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = 10 })
+                  topBar.addView(btnAddDop)
+                  root.addView(topBar)
+
+                  val banner = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(28, 22, 28, 22)
+                      background = makeBg("#12141A", "#252A36", 26f)
+                  }
+                  val bannerLp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                      topMargin = 18
+                  }
+                  tvBannerStatus = TextView(this).apply {
+                      text = "СЕЙЧАС"
+                      setTextColor(Color.parseColor("#88C9A1"))
+                      textSize = 10f
+                      letterSpacing = 0.1f
+                      setTypeface(null, Typeface.BOLD)
+                  }
+                  tvBannerTitle = TextView(this).apply {
+                      text = "Загрузка..."
+                      setTextColor(Color.parseColor("#FFFFFF"))
+                      textSize = 18f
+                      setTypeface(null, Typeface.BOLD)
+                      setPadding(0, 6, 0, 4)
+                  }
+                  tvBannerSub = TextView(this).apply {
+                      text = ""
+                      setTextColor(Color.parseColor("#B8BEC9"))
+                      textSize = 12f
+                  }
+                  banner.addView(tvBannerStatus)
+                  banner.addView(tvBannerTitle)
+                  banner.addView(tvBannerSub)
+                  root.addView(banner, bannerLp)
+
+                  val daysRow = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      setPadding(0, 18, 0, 16)
+                  }
+                  val names = listOf(1 to "ПН", 2 to "ВТ", 3 to "СР", 4 to "ЧТ", 5 to "ПТ", 6 to "СБ")
+                  for ((idx, pair) in names.withIndex()) {
+                      val (dow, label) = pair
+                      val chip = TextView(this).apply {
+                          text = label
+                          textSize = 11f
+                          letterSpacing = 0.08f
+                          gravity = Gravity.CENTER
+                          setTypeface(null, Typeface.BOLD)
+                          setPadding(0, 16, 0, 16)
+                          setOnClickListener {
+                              it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                              selectedDay = dow
+                              renderDay()
+                          }
+                      }
+                      val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                          if (idx > 0) leftMargin = 8
+                      }
+                      daysRow.addView(chip, lp)
+                      dayChips[dow] = chip
+                  }
+                  root.addView(daysRow)
+
+                  val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+                  lessonsContainer = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(0, 0, 0, 80)
+                  }
+                  scroll.addView(lessonsContainer)
+                  root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+
+                  renderDay()
+                  setContentView(root)
+              }
+
+              private fun renderDay() {
+                  val debtsCount = ScheduleRepository.getAllDebts(this).size
+                  btnDebts.text = if (debtsCount > 0) "ДОЛГИ ($debtsCount)" else "ДОЛГИ"
+                  btnDebts.background = makeBg(if (debtsCount > 0) "#241F14" else "#14161C", if (debtsCount > 0) "#E8C368" else "#282D3A", 20f)
+
+                  val todayDow = LocalDate.now().dayOfWeek.value
+                  val now = LocalTime.now()
+                  val nowMin = now.hour * 60 + now.minute
+
+                  val todayLessons = if (todayDow in 1..6) {
+                      ScheduleRepository.getForDay(this, todayDow, applyTodayReplacements = true)
+                          .filter { !ScheduleRepository.isSkippedToday(this, it.id) }
+                  } else emptyList()
+                  val current = todayLessons.firstOrNull { nowMin >= it.startMin && nowMin < it.endMin }
+                  val next = todayLessons.firstOrNull { it.startMin > nowMin }
+
+                  if (current != null) {
+                      val left = (current.endMin - nowMin).coerceAtLeast(1)
+                      val debtFlag = if (ScheduleRepository.getDebtNote(this, current.subject).isNotBlank()) "  •  ЕСТЬ ДОЛГ" else ""
+                      tvBannerStatus.text = "СЕЙЧАС ИДЁТ • ОСТАЛОСЬ $left МИН$debtFlag"
+                      tvBannerStatus.setTextColor(Color.parseColor(if (current.isExtra) "#E88CA8" else "#7EB6D9"))
+                      tvBannerTitle.text = current.subject
+                      val r = if (current.room.isNotBlank()) "  •  каб. ${current.room}" else ""
+                      tvBannerSub.text = "${current.timeRange()}$r"
+                  } else if (next != null) {
+                      val wait = (next.startMin - nowMin).coerceAtLeast(1)
+                      val debtFlag = if (ScheduleRepository.getDebtNote(this, next.subject).isNotBlank()) "  •  ЕСТЬ ДОЛГ" else ""
+                      tvBannerStatus.text = "ДАЛЕЕ ЧЕРЕЗ $wait МИН$debtFlag"
+                      tvBannerStatus.setTextColor(Color.parseColor("#88C9A1"))
+                      tvBannerTitle.text = next.subject
+                      val r = if (next.room.isNotBlank()) "  •  каб. ${next.room}" else ""
+                      tvBannerSub.text = "Начало в ${LessonSlot.formatMin(next.startMin)}$r"
+                  } else {
+                      tvBannerStatus.text = "НА СЕГОДНЯ ЗАНЯТИЙ НЕТ"
+                      tvBannerStatus.setTextColor(Color.parseColor("#B8BEC9"))
+                      tvBannerTitle.text = "Свободное время"
+                      tvBannerSub.text = "Нажми на любой предмет ниже для заметки о долге"
+                  }
+
+                  for ((dow, chip) in dayChips) {
+                      val isSel = (dow == selectedDay)
+                      val isToday = (dow == todayDow)
+                      val stroke = when {
+                          isSel -> "#7EB6D9"
+                          isToday -> "#88C9A1"
+                          else -> "#232732"
+                      }
+                      chip.background = makeBg(if (isSel) "#1A232E" else "#13151B", stroke, 16f)
+                      chip.setTextColor(Color.parseColor(if (isSel) "#FFFFFF" else if (isToday) "#88C9A1" else "#B8BEC9"))
+                  }
+
+                  lessonsContainer.removeAllViews()
+                  val isViewingToday = (selectedDay == todayDow)
+                  val list = ScheduleRepository.getForDay(this, selectedDay, applyTodayReplacements = isViewingToday)
+
+                  for (slot in list) {
+                      val skipped = isViewingToday && ScheduleRepository.isSkippedToday(this, slot.id)
+                      val isNow = isViewingToday && !skipped && (nowMin >= slot.startMin && nowMin < slot.endMin)
+                      val isPast = isViewingToday && !skipped && (nowMin >= slot.endMin)
+                      val debtNote = ScheduleRepository.getDebtNote(this, slot.subject)
+                      val hasDebt = debtNote.isNotBlank()
+
+                      val strokeHex = when {
+                          skipped -> "#3A2229"
+                          isNow -> if (slot.isExtra) "#E88CA8" else "#7EB6D9"
+                          slot.isReplaced -> "#88C9A1"
+                          hasDebt -> "#E8C368"
+                          slot.isExtra -> "#4A2B36"
+                          else -> "#222631"
+                      }
+
+                      val card = LinearLayout(this).apply {
+                          orientation = LinearLayout.HORIZONTAL
+                          gravity = Gravity.CENTER_VERTICAL
+                          setPadding(24, 20, 20, 20)
+                          alpha = if (isPast || skipped) 0.55f else 1.0f
+                          background = makeBg(if (isNow) "#181D26" else "#12141A", strokeHex, 22f)
+                          setOnClickListener {
+                              it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                              showLessonActionsDialog(slot, isViewingToday)
+                          }
+                      }
+                      val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                          bottomMargin = 12
+                      }
+
+                      val tvNum = TextView(this).apply {
+                          text = if (slot.isReplaced) "ЗАМ" else slot.numberLabel
+                          textSize = if (slot.isExtra || slot.isReplaced) 10f else 14f
+                          gravity = Gravity.CENTER
+                          setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+                          setTextColor(Color.parseColor("#FFFFFF"))
+                          background = makeBg(
+                              when {
+                                  slot.isReplaced -> "#16241D"
+                                  slot.isExtra -> "#24181E"
+                                  else -> "#181B22"
+                              },
+                              "#282D3A", 14f
+                          )
+                      }
+                      card.addView(tvNum, LinearLayout.LayoutParams(84, 84))
+
+                      val infoCol = LinearLayout(this).apply {
+                          orientation = LinearLayout.VERTICAL
+                          setPadding(22, 0, 12, 0)
+                      }
+                      val debtPrefix = if (hasDebt) "● " else ""
+                      val tvSubj = TextView(this).apply {
+                          text = "$debtPrefix${slot.subject}"
+                          setTextColor(Color.parseColor("#FFFFFF"))
+                          textSize = 15f
+                          setTypeface(null, Typeface.BOLD)
+                          if (skipped) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+                      }
+                      val roomStr = if (slot.room.isNotBlank()) "  •  каб. ${slot.room}" else ""
+                      val debtLine = if (hasDebt) "\nДолг: $debtNote" else ""
+                      val tvTime = TextView(this).apply {
+                          text = "${slot.timeRange()}$roomStr$debtLine"
+                          setTextColor(Color.parseColor(if (hasDebt) "#E8C368" else "#B8BEC9"))
+                          textSize = 12f
+                          setPadding(0, 4, 0, 0)
+                      }
+                      infoCol.addView(tvSubj)
+                      infoCol.addView(tvTime)
+                      card.addView(infoCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+                      if (isViewingToday) {
+                          val btnSkip = TextView(this).apply {
+                              text = if (skipped) "ВЕРНУТЬ" else "СКИП"
+                              textSize = 9.5f
+                              letterSpacing = 0.06f
+                              setTypeface(null, Typeface.BOLD)
+                              setPadding(18, 12, 18, 12)
+                              setTextColor(Color.parseColor("#FFFFFF"))
+                              background = makeBg(if (skipped) "#16221C" else "#1F171C", if (skipped) "#88C9A1" else "#E88CA8", 14f)
+                              setOnClickListener {
+                                  it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                  ScheduleRepository.toggleSkipToday(this@MainActivity, slot.id)
+                                  ScheduleWidgetProvider.updateAllWidgets(this@MainActivity)
+                                  renderDay()
+                              }
+                          }
+                          card.addView(btnSkip)
+                      }
+
+                      lessonsContainer.addView(card, lp)
+                  }
+              }
+
+              private fun showLessonActionsDialog(slot: LessonSlot, isToday: Boolean) {
+                  val options = mutableListOf("Заметка / долг по предмету")
+                  if (isToday) {
+                      options.add("Заменить урок на сегодня")
+                      if (slot.isReplaced) options.add("Сбросить замену на сегодня")
+                  }
+                  if (slot.id.startsWith("custom_")) {
+                      options.add("Удалить этот доп навсегда")
+                  }
+
+                  AlertDialog.Builder(this)
+                      .setTitle(slot.subject)
+                      .setItems(options.toTypedArray()) { _, which ->
+                          when (options[which]) {
+                              "Заметка / долг по предмету" -> showDebtEditor(slot.subject)
+                              "Заменить урок на сегодня" -> showReplaceDialog(slot)
+                              "Сбросить замену на сегодня" -> {
+                                  ScheduleRepository.clearReplacementToday(this, slot.id)
+                                  ScheduleWidgetProvider.updateAllWidgets(this)
+                                  renderDay()
+                              }
+                              "Удалить этот доп навсегда" -> {
+                                  ScheduleRepository.removeCustomExtra(this, slot.id)
+                                  ScheduleWidgetProvider.updateAllWidgets(this)
+                                  renderDay()
+                              }
+                          }
+                      }
+                      .show()
+              }
+
+              private fun showDebtEditor(subject: String) {
+                  val currentNote = ScheduleRepository.getDebtNote(this, subject)
+                  val et = EditText(this).apply {
+                      hint = "Например: сдать 2 конспекта и тест (оставь пустым, чтобы закрыть)"
+                      setText(currentNote)
+                  }
+                  AlertDialog.Builder(this)
+                      .setTitle("Долг / заметка: $subject")
+                      .setView(et)
+                      .setPositiveButton("Сохранить") { _, _ ->
+                          ScheduleRepository.setDebtNote(this, subject, et.text.toString())
+                          ScheduleWidgetProvider.updateAllWidgets(this)
+                          renderDay()
+                      }
+                      .setNeutralButton("Закрыть долг") { _, _ ->
+                          ScheduleRepository.setDebtNote(this, subject, "")
+                          ScheduleWidgetProvider.updateAllWidgets(this)
+                          renderDay()
+                      }
+                      .setNegativeButton("Отмена", null)
+                      .show()
+              }
+
+              private fun showReplaceDialog(slot: LessonSlot) {
+                  val box = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(48, 24, 48, 12)
+                  }
+                  val etSubj = EditText(this).apply {
+                      hint = "Новый предмет (например: Физика)"
+                      setText(slot.subject)
+                  }
+                  val etRoom = EditText(this).apply {
+                      hint = "Новый кабинет (например: 37А)"
+                      setText(slot.room)
+                  }
+                  box.addView(etSubj)
+                  box.addView(etRoom)
+
+                  AlertDialog.Builder(this)
+                      .setTitle("Замена на сегодня (${slot.timeRange()})")
+                      .setView(box)
+                      .setPositiveButton("Применить") { _, _ ->
+                          ScheduleRepository.setReplacementToday(this, slot.id, etSubj.text.toString().trim(), etRoom.text.toString().trim())
+                          ScheduleWidgetProvider.updateAllWidgets(this)
+                          renderDay()
+                      }
+                      .setNegativeButton("Отмена", null)
+                      .show()
+              }
+
+              private fun showAllDebtsDialog() {
+                  val debts = ScheduleRepository.getAllDebts(this)
+                  if (debts.isEmpty()) {
+                      AlertDialog.Builder(this)
+                          .setTitle("Долги по учёбе")
+                          .setMessage("Хвостов нет. Чтобы добавить долг, нажми на любой предмет в расписании.")
+                          .setPositiveButton("Ок", null)
+                          .show()
+                      return
+                  }
+                  val items = debts.map { "• ${it.first}: ${it.second}" }.toTypedArray()
+                  AlertDialog.Builder(this)
+                      .setTitle("Открытые долги (${debts.size})")
+                      .setItems(items) { _, idx ->
+                          showDebtEditor(debts[idx].first)
+                      }
+                      .setPositiveButton("Закрыть", null)
+                      .show()
+              }
+
+              private fun showAddExtraDialog() {
+                  val box = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(48, 24, 48, 12)
+                  }
+                  val days = arrayOf("Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота")
+                  val spinner = Spinner(this).apply {
+                      adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, days)
+                      setSelection((selectedDay - 1).coerceIn(0, 5))
+                  }
+                  box.addView(spinner)
+
+                  val etName = EditText(this).apply { hint = "Название (например: Доп: Информатика)" }
+                  val etRoom = EditText(this).apply { hint = "Кабинет (необязательно)" }
+                  val etStart = EditText(this).apply {
+                      hint = "Начало (ЧЧ:ММ, например 15:30)"
+                      setText("15:30")
+                  }
+                  val etEnd = EditText(this).apply {
+                      hint = "Конец (ЧЧ:ММ, например 17:00)"
+                      setText("17:00")
+                  }
+                  box.addView(etName)
+                  box.addView(etRoom)
+                  box.addView(etStart)
+                  box.addView(etEnd)
+
+                  AlertDialog.Builder(this)
+                      .setTitle("Добавить доп. занятие")
+                      .setView(box)
+                      .setPositiveButton("Добавить") { _, _ ->
+                          val subj = etName.text.toString().trim().ifEmpty { "Доп. занятие" }
+                          val room = etRoom.text.toString().trim()
+                          val sMin = LessonSlot.parseMin(etStart.text.toString())
+                          val eMin = LessonSlot.parseMin(etEnd.text.toString()).coerceAtLeast(sMin + 30)
+                          val dow = spinner.selectedItemPosition + 1
+                          ScheduleRepository.addCustomExtra(this, dow, subj, room, sMin, eMin)
+                          selectedDay = dow
+                          ScheduleWidgetProvider.updateAllWidgets(this)
+                          renderDay()
+                      }
+                      .setNegativeButton("Отмена", null)
+                      .show()
+              }
+
+              private fun makeBg(fillHex: String, strokeHex: String, radius: Float): GradientDrawable {
+                  return GradientDrawable().apply {
+                      setColor(Color.parseColor(fillHex))
+                      setStroke(2, Color.parseColor(strokeHex))
+                      cornerRadius = radius
+                  }
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  handler.post(ticker)
+                  ScheduleWidgetProvider.updateAllWidgets(this)
+              }
+
+              override fun onPause() {
+                  super.onPause()
+                  handler.removeCallbacks(ticker)
+                  ScheduleWidgetProvider.updateAllWidgets(this)
+              }
+          }
+          EOF
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.5'
+
+      - name: Build APK
+        run: gradle assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Raspisota-App
+          path: app/build/outputs/apk/debug/app-debug.apk
