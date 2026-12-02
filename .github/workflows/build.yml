@@ -61,8 +61,8 @@ jobs:
                   applicationId = "com.sava.egeschedule"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 6
-                  versionName = "5.1"
+                  versionCode = 7
+                  versionName = "5.2"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -123,6 +123,7 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
               <application
                   android:allowBackup="true"
                   android:icon="@drawable/ic_launcher"
@@ -146,6 +147,7 @@ jobs:
                           <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                           <action android:name="com.sava.egeschedule.ACTION_SKIP_CURRENT" />
                           <action android:name="com.sava.egeschedule.ACTION_REFRESH" />
+                          <action android:name="com.sava.egeschedule.ACTION_START_REMINDER" />
                           <action android:name="android.intent.action.TIME_SET" />
                           <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                       </intent-filter>
@@ -430,6 +432,15 @@ jobs:
                   LessonSlot("sat_2_dop", 6, "ДОП", "Доп: Физика", "", LessonSlot.parseMin("12:00"), LessonSlot.parseMin("14:00"), isExtra = true)
               )
 
+              fun isOnlyDopsMode(context: Context): Boolean {
+                  return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("only_dops_mode", false)
+              }
+
+              fun toggleOnlyDopsMode(context: Context) {
+                  val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                  prefs.edit().putBoolean("only_dops_mode", !isOnlyDopsMode(context)).apply()
+              }
+
               fun getCustomExtras(context: Context): List<LessonSlot> {
                   val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("custom_extras", "") ?: ""
                   if (raw.isBlank()) return emptyList()
@@ -457,25 +468,38 @@ jobs:
                   prefs.edit().putString("custom_extras", filtered).apply()
               }
 
-              fun setReplacementToday(context: Context, lessonId: String, newSubj: String, newRoom: String, newStart: Int, newEnd: Int) {
+              fun resolveDateForDow(dayOfWeek: Int): LocalDate? {
+                  val today = LocalDate.now()
+                  val tomorrow = today.plusDays(1)
+                  return when {
+                      today.dayOfWeek.value == dayOfWeek -> today
+                      tomorrow.dayOfWeek.value == dayOfWeek -> tomorrow
+                      else -> null
+                  }
+              }
+
+              fun setReplacementForDate(context: Context, date: LocalDate, lessonId: String, newSubj: String, newRoom: String, newStart: Int, newEnd: Int) {
                   val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                  val key = "rep_${LocalDate.now()}_$lessonId"
+                  val key = "rep_${date}_$lessonId"
                   prefs.edit().putString(key, "${newSubj.replace("|", " ")}|${newRoom.replace("|", " ")}|$newStart|$newEnd").apply()
               }
 
-              fun clearReplacementToday(context: Context, lessonId: String) {
+              fun clearReplacementForDate(context: Context, date: LocalDate, lessonId: String) {
                   val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                  prefs.edit().remove("rep_${LocalDate.now()}_$lessonId").apply()
+                  prefs.edit().remove("rep_${date}_$lessonId").apply()
               }
 
-              fun getForDay(context: Context, dayOfWeek: Int, applyTodayReplacements: Boolean = false): List<LessonSlot> {
+              fun getForDay(context: Context, dayOfWeek: Int, dateOverride: LocalDate? = null, respectOnlyDops: Boolean = true): List<LessonSlot> {
                   val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                  val todayPrefix = "rep_${LocalDate.now()}_"
+                  val onlyDops = respectOnlyDops && isOnlyDopsMode(context)
+                  val prefix = if (dateOverride != null) "rep_${dateOverride}_" else null
+
                   return (baseSchedule11A + getCustomExtras(context))
                       .filter { it.dayOfWeek == dayOfWeek }
+                      .filter { !onlyDops || it.isExtra }
                       .map { slot ->
-                          if (applyTodayReplacements) {
-                              val rep = prefs.getString("$todayPrefix${slot.id}", null)
+                          if (prefix != null) {
+                              val rep = prefs.getString("$prefix${slot.id}", null)
                               if (rep != null) {
                                   val parts = rep.split("|")
                                   val sMin = parts.getOrNull(2)?.toIntOrNull() ?: slot.startMin
@@ -528,55 +552,55 @@ jobs:
                   return result
               }
 
-              fun isSkippedToday(context: Context, lessonId: String): Boolean {
-                  val todayKey = "skip_${LocalDate.now()}_$lessonId"
-                  return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(todayKey, false)
+              fun isSkippedOnDate(context: Context, date: LocalDate, lessonId: String): Boolean {
+                  val key = "skip_${date}_$lessonId"
+                  return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(key, false)
               }
 
-              fun setSkippedToday(context: Context, lessonId: String, skipped: Boolean) {
+              fun setSkippedOnDate(context: Context, date: LocalDate, lessonId: String, skipped: Boolean) {
                   val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                  val todayKey = "skip_${LocalDate.now()}_$lessonId"
-                  prefs.edit().putBoolean(todayKey, skipped).apply()
+                  val key = "skip_${date}_$lessonId"
+                  prefs.edit().putBoolean(key, skipped).apply()
               }
 
-              fun toggleSkipToday(context: Context, lessonId: String) {
-                  setSkippedToday(context, lessonId, !isSkippedToday(context, lessonId))
+              fun toggleSkipOnDate(context: Context, date: LocalDate, lessonId: String) {
+                  setSkippedOnDate(context, date, lessonId, !isSkippedOnDate(context, date, lessonId))
               }
 
-              fun skipAllAfterToday(context: Context, dayOfWeek: Int, pivotLessonId: String) {
-                  val list = getForDay(context, dayOfWeek, applyTodayReplacements = true)
+              fun skipAllAfterOnDate(context: Context, date: LocalDate, dayOfWeek: Int, pivotLessonId: String) {
+                  val list = getForDay(context, dayOfWeek, dateOverride = date)
                   val idx = list.indexOfFirst { it.id == pivotLessonId }
                   if (idx != -1) {
                       for (i in (idx + 1) until list.size) {
-                          setSkippedToday(context, list[i].id, true)
+                          setSkippedOnDate(context, date, list[i].id, true)
                       }
                   }
               }
 
-              fun hasTodayChanges(context: Context): Boolean {
+              fun hasChangesOnDate(context: Context, date: LocalDate): Boolean {
                   val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all
-                  val today = LocalDate.now().toString()
+                  val dStr = date.toString()
                   return prefs.any { (k, v) ->
-                      (k.startsWith("skip_${today}_") && v == true) ||
-                      (k.startsWith("rep_${today}_") && v is String && v.isNotBlank())
+                      (k.startsWith("skip_${dStr}_") && v == true) ||
+                      (k.startsWith("rep_${dStr}_") && v is String && v.isNotBlank())
                   }
               }
 
-              fun resetTodayAll(context: Context) {
+              fun resetAllOnDate(context: Context, date: LocalDate) {
                   val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                  val today = LocalDate.now().toString()
+                  val dStr = date.toString()
                   val editor = prefs.edit()
                   for (k in prefs.all.keys) {
-                      if (k.startsWith("skip_${today}_") || k.startsWith("rep_${today}_")) {
+                      if (k.startsWith("skip_${dStr}_") || k.startsWith("rep_${dStr}_")) {
                           editor.remove(k)
                       }
                   }
                   editor.apply()
               }
 
-              fun formatDayForShare(context: Context, dayOfWeek: Int, isToday: Boolean): String {
-                  val list = getForDay(context, dayOfWeek, applyTodayReplacements = isToday)
-                      .filter { !isToday || !isSkippedToday(context, it.id) }
+              fun formatDayForShare(context: Context, dayOfWeek: Int, targetDate: LocalDate?): String {
+                  val list = getForDay(context, dayOfWeek, dateOverride = targetDate)
+                      .filter { targetDate == null || !isSkippedOnDate(context, targetDate, it.id) }
                   val header = "11А • ${dayNameRu(dayOfWeek)}"
                   if (list.isEmpty()) return "$header\nЗанятий нет"
                   val lines = list.map { slot ->
@@ -622,6 +646,8 @@ jobs:
           package com.sava.egeschedule
 
           import android.app.AlarmManager
+          import android.app.NotificationChannel
+          import android.app.NotificationManager
           import android.app.PendingIntent
           import android.appwidget.AppWidgetManager
           import android.appwidget.AppWidgetProvider
@@ -633,6 +659,7 @@ jobs:
           import android.os.SystemClock
           import android.view.View
           import android.widget.RemoteViews
+          import androidx.core.app.NotificationCompat
           import java.time.LocalDate
           import java.time.LocalTime
           import java.time.ZoneId
@@ -649,9 +676,15 @@ jobs:
                       ACTION_SKIP_CURRENT -> {
                           val targetId = intent.getStringExtra("lesson_id")
                           if (!targetId.isNullOrEmpty()) {
-                              ScheduleRepository.toggleSkipToday(context, targetId)
+                              ScheduleRepository.toggleSkipOnDate(context, LocalDate.now(), targetId)
                           }
                           updateAllWidgets(context)
+                      }
+                      ACTION_START_REMINDER -> {
+                          val subj = intent.getStringExtra("subject") ?: "Занятие"
+                          val timeStr = intent.getStringExtra("time") ?: ""
+                          val room = intent.getStringExtra("room") ?: ""
+                          showStartNotification(context, subj, timeStr, room)
                       }
                       ACTION_REFRESH, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> {
                           updateAllWidgets(context)
@@ -659,14 +692,41 @@ jobs:
                   }
               }
 
+              private fun showStartNotification(context: Context, subject: String, timeStr: String, room: String) {
+                  val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                  val channelId = "raspisota_start_channel"
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      val ch = NotificationChannel(channelId, "Напоминания о начале", NotificationManager.IMPORTANCE_DEFAULT)
+                      nm.createNotificationChannel(ch)
+                  }
+                  val openPi = PendingIntent.getActivity(
+                      context, 10, Intent(context, MainActivity::class.java),
+                      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                  )
+                  val roomPart = if (room.isNotBlank()) " • каб. $room" else ""
+                  val notif = NotificationCompat.Builder(context, channelId)
+                      .setSmallIcon(R.drawable.ic_launcher)
+                      .setContentTitle("Через 30 мин: $subject")
+                      .setContentText("Нестандартный старт в $timeStr$roomPart")
+                      .setContentIntent(openPi)
+                      .setAutoCancel(true)
+                      .build()
+                  try {
+                      nm.notify(505, notif)
+                  } catch (_: SecurityException) {
+                  }
+              }
+
               companion object {
                   const val ACTION_SKIP_CURRENT = "com.sava.egeschedule.ACTION_SKIP_CURRENT"
                   const val ACTION_REFRESH = "com.sava.egeschedule.ACTION_REFRESH"
+                  const val ACTION_START_REMINDER = "com.sava.egeschedule.ACTION_START_REMINDER"
 
                   fun updateAllWidgets(context: Context) {
                       val manager = AppWidgetManager.getInstance(context)
                       val ids = manager.getAppWidgetIds(ComponentName(context, ScheduleWidgetProvider::class.java))
                       for (id in ids) updateWidget(context, manager, id)
+                      scheduleUnusualStartReminder(context)
                   }
 
                   fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
@@ -677,7 +737,8 @@ jobs:
                       val nowMin = now.hour * 60 + now.minute
                       val nowSecTotal = now.hour * 3600 + now.minute * 60 + now.second
 
-                      views.setTextViewText(R.id.tv_w_day, "11А  •  ${ScheduleRepository.dayNameRu(dow)}")
+                      val onlyDopsTag = if (ScheduleRepository.isOnlyDopsMode(context)) "  •  ДОПЫ" else ""
+                      views.setTextViewText(R.id.tv_w_day, "11А  •  ${ScheduleRepository.dayNameRu(dow)}$onlyDopsTag")
 
                       val openIntent = PendingIntent.getActivity(
                           context, 0, Intent(context, MainActivity::class.java),
@@ -686,8 +747,8 @@ jobs:
                       views.setOnClickPendingIntent(R.id.widget_root, openIntent)
 
                       val activeLessons = if (dow in 1..6) {
-                          ScheduleRepository.getForDay(context, dow, applyTodayReplacements = true)
-                              .filter { !ScheduleRepository.isSkippedToday(context, it.id) }
+                          ScheduleRepository.getForDay(context, dow, dateOverride = today)
+                              .filter { !ScheduleRepository.isSkippedOnDate(context, today, it.id) }
                       } else emptyList()
 
                       val current = activeLessons.firstOrNull { nowMin >= it.startMin && nowMin < it.endMin }
@@ -772,8 +833,13 @@ jobs:
 
                           bindMiniSkip(context, views, next.id)
                       } else {
-                          val tomorrowDow = if (dow == 7) 1 else dow + 1
-                          val tomorrowLessons = if (tomorrowDow in 1..6) ScheduleRepository.getForDay(context, tomorrowDow) else emptyList()
+                          val tomorrow = today.plusDays(1)
+                          val tomorrowDow = tomorrow.dayOfWeek.value
+                          val tomorrowLessons = if (tomorrowDow in 1..6) {
+                              ScheduleRepository.getForDay(context, tomorrowDow, dateOverride = tomorrow)
+                                  .filter { !ScheduleRepository.isSkippedOnDate(context, tomorrow, it.id) }
+                          } else emptyList()
+
                           views.setTextViewText(R.id.tv_w_status, "ДЕНЬ ЗАКРЫТ")
                           views.setTextColor(R.id.tv_w_status, Color.parseColor("#88C9A1"))
 
@@ -796,6 +862,56 @@ jobs:
 
                       scheduleNextBoundaryAlarm(context, today, nextTriggerMin)
                       manager.updateAppWidget(widgetId, views)
+                  }
+
+                  fun scheduleUnusualStartReminder(context: Context) {
+                      val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                      val today = LocalDate.now()
+                      val nowMillis = System.currentTimeMillis()
+                      val standardStart = LessonSlot.parseMin("08:30")
+
+                      var targetDate: LocalDate? = null
+                      var firstSlot: LessonSlot? = null
+
+                      for (offset in 0L..1L) {
+                          val d = today.plusDays(offset)
+                          val dow = d.dayOfWeek.value
+                          if (dow !in 1..6) continue
+                          val active = ScheduleRepository.getForDay(context, dow, dateOverride = d)
+                              .filter { !ScheduleRepository.isSkippedOnDate(context, d, it.id) }
+                          val first = active.firstOrNull() ?: continue
+                          val remMin = (first.startMin - 30).coerceAtLeast(0)
+                          val trigMillis = d.atTime(remMin / 60, remMin % 60, 0)
+                              .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                          if (trigMillis > nowMillis) {
+                              targetDate = d
+                              firstSlot = first
+                              break
+                          }
+                      }
+
+                      val intent = Intent(context, ScheduleWidgetProvider::class.java).apply { action = ACTION_START_REMINDER }
+                      if (targetDate != null && firstSlot != null && firstSlot.startMin != standardStart) {
+                          intent.putExtra("subject", firstSlot.subject)
+                          intent.putExtra("time", LessonSlot.formatMin(firstSlot.startMin))
+                          intent.putExtra("room", firstSlot.room)
+                          val pi = PendingIntent.getBroadcast(context, 105, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                          val remMin = (firstSlot.startMin - 30).coerceAtLeast(0)
+                          val trigMillis = targetDate.atTime(remMin / 60, remMin % 60, 0)
+                              .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                          try {
+                              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+                                  alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigMillis, pi)
+                              } else {
+                                  alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigMillis, pi)
+                              }
+                          } catch (_: Exception) {
+                              alarmManager.set(AlarmManager.RTC_WAKEUP, trigMillis, pi)
+                          }
+                      } else {
+                          val pi = PendingIntent.getBroadcast(context, 105, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                          alarmManager.cancel(pi)
+                      }
                   }
 
                   private fun scheduleNextBoundaryAlarm(context: Context, today: LocalDate, nextTriggerMin: Int?) {
@@ -840,21 +956,26 @@ jobs:
           cat << 'EOF' > app/src/main/java/com/sava/egeschedule/MainActivity.kt
           package com.sava.egeschedule
 
+          import android.Manifest
           import android.app.Activity
           import android.app.Dialog
           import android.content.ClipData
           import android.content.ClipboardManager
           import android.content.Context
+          import android.content.pm.PackageManager
           import android.graphics.Color
           import android.graphics.Paint
           import android.graphics.Typeface
           import android.graphics.drawable.ColorDrawable
           import android.graphics.drawable.GradientDrawable
+          import android.os.Build
           import android.os.Bundle
           import android.os.Handler
           import android.os.Looper
+          import android.view.GestureDetector
           import android.view.Gravity
           import android.view.HapticFeedbackConstants
+          import android.view.MotionEvent
           import android.view.View
           import android.view.Window
           import android.view.WindowManager
@@ -868,11 +989,14 @@ jobs:
           import android.widget.Toast
           import java.time.LocalDate
           import java.time.LocalTime
+          import kotlin.math.abs
 
           class MainActivity : Activity() {
 
               private val handler = Handler(Looper.getMainLooper())
-              private var selectedDay = LocalDate.now().dayOfWeek.value.coerceIn(1, 6)
+              private var selectedDay = 1
+              private var autoSwitchedToTomorrow = false
+              private lateinit var gestureDetector: GestureDetector
 
               private val dayChips = mutableMapOf<Int, TextView>()
               private lateinit var btnDebts: TextView
@@ -881,7 +1005,9 @@ jobs:
               private lateinit var tvBannerSub: TextView
               private lateinit var pbDayProgress: ProgressBar
               private lateinit var tvDayProgressLabel: TextView
-              private lateinit var btnResetToday: TextView
+              private lateinit var tvHint: TextView
+              private lateinit var btnOnlyDops: TextView
+              private lateinit var btnResetDate: TextView
               private lateinit var lessonsContainer: LinearLayout
 
               private val ticker = object : Runnable {
@@ -893,6 +1019,33 @@ jobs:
 
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
+
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                      if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                          requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
+                      }
+                  }
+
+                  selectedDay = computeInitialSelectedDay()
+
+                  gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+                      override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+                          if (e1 == null) return false
+                          val dx = e2.x - e1.x
+                          val dy = e2.y - e1.y
+                          if (abs(dx) > 110 && abs(dx) > abs(dy) * 1.4f && abs(velocityX) > 250) {
+                              if (dx < 0) {
+                                  selectedDay = if (selectedDay >= 6) 1 else selectedDay + 1
+                              } else {
+                                  selectedDay = if (selectedDay <= 1) 6 else selectedDay - 1
+                              }
+                              window?.decorView?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                              renderDay()
+                              return true
+                          }
+                          return false
+                      }
+                  })
 
                   val root = LinearLayout(this).apply {
                       orientation = LinearLayout.VERTICAL
@@ -1019,14 +1172,29 @@ jobs:
                       gravity = Gravity.CENTER_VERTICAL
                       setPadding(4, 0, 4, 12)
                   }
-                  val tvHint = TextView(this).apply {
+                  tvHint = TextView(this).apply {
                       text = "Зажми карточку для действий"
                       setTextColor(Color.parseColor("#6D7380"))
-                      textSize = 10.5f
+                      textSize = 10f
                       layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                   }
-                  btnResetToday = TextView(this).apply {
-                      text = "СБРОС ДНЯ"
+                  btnOnlyDops = TextView(this).apply {
+                      text = "ДОПЫ"
+                      setTextColor(Color.parseColor("#B8BEC9"))
+                      textSize = 9.5f
+                      letterSpacing = 0.06f
+                      setTypeface(null, Typeface.BOLD)
+                      setPadding(14, 6, 14, 6)
+                      background = makeBg("#14171F", "#2A2F3B", 12f)
+                      setOnClickListener {
+                          it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                          ScheduleRepository.toggleOnlyDopsMode(this@MainActivity)
+                          ScheduleWidgetProvider.updateAllWidgets(this@MainActivity)
+                          renderDay()
+                      }
+                  }
+                  btnResetDate = TextView(this).apply {
+                      text = "СБРОС"
                       setTextColor(Color.parseColor("#E85D6C"))
                       textSize = 9.5f
                       letterSpacing = 0.06f
@@ -1036,10 +1204,11 @@ jobs:
                       visibility = View.GONE
                       setOnClickListener {
                           it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                          ScheduleRepository.resetTodayAll(this@MainActivity)
+                          val targetDate = ScheduleRepository.resolveDateForDow(selectedDay) ?: return@setOnClickListener
+                          ScheduleRepository.resetAllOnDate(this@MainActivity, targetDate)
                           ScheduleWidgetProvider.updateAllWidgets(this@MainActivity)
                           renderDay()
-                          Toast.makeText(this@MainActivity, "Скипы и замены за сегодня сброшены", Toast.LENGTH_SHORT).show()
+                          Toast.makeText(this@MainActivity, "Скипы и замены сброшены", Toast.LENGTH_SHORT).show()
                       }
                   }
                   val btnCopyDay = TextView(this).apply {
@@ -1052,15 +1221,16 @@ jobs:
                       background = makeBg("#14171F", "#2A2F3B", 12f)
                       setOnClickListener {
                           it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                          val todayDow = LocalDate.now().dayOfWeek.value
-                          val text = ScheduleRepository.formatDayForShare(this@MainActivity, selectedDay, selectedDay == todayDow)
+                          val targetDate = ScheduleRepository.resolveDateForDow(selectedDay)
+                          val text = ScheduleRepository.formatDayForShare(this@MainActivity, selectedDay, targetDate)
                           val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                           cm.setPrimaryClip(ClipData.newPlainText("schedule", text))
                           Toast.makeText(this@MainActivity, "Расписание скопировано", Toast.LENGTH_SHORT).show()
                       }
                   }
                   hintRow.addView(tvHint)
-                  hintRow.addView(btnResetToday, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = 8 })
+                  hintRow.addView(btnOnlyDops, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = 8 })
+                  hintRow.addView(btnResetDate, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = 8 })
                   hintRow.addView(btnCopyDay)
                   root.addView(hintRow)
 
@@ -1076,22 +1246,66 @@ jobs:
                   setContentView(root)
               }
 
+              override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                  gestureDetector.onTouchEvent(ev)
+                  return super.dispatchTouchEvent(ev)
+              }
+
+              private fun computeInitialSelectedDay(): Int {
+                  val today = LocalDate.now()
+                  val todayDow = today.dayOfWeek.value
+                  val now = LocalTime.now()
+                  val nowMin = now.hour * 60 + now.minute
+
+                  val activeToday = if (todayDow in 1..6) {
+                      ScheduleRepository.getForDay(this, todayDow, dateOverride = today)
+                          .filter { !ScheduleRepository.isSkippedOnDate(this, today, it.id) }
+                  } else emptyList()
+
+                  val hasRemaining = activeToday.any { nowMin < it.endMin }
+                  return if (!hasRemaining) {
+                      val tomorrowDow = today.plusDays(1).dayOfWeek.value
+                      autoSwitchedToTomorrow = true
+                      tomorrowDow.coerceIn(1, 6)
+                  } else {
+                      autoSwitchedToTomorrow = false
+                      todayDow.coerceIn(1, 6)
+                  }
+              }
+
               private fun renderDay() {
                   val debtsCount = ScheduleRepository.getAllDebts(this).size
                   btnDebts.text = if (debtsCount > 0) "ДОЛГИ ($debtsCount)" else "ДОЛГИ"
                   btnDebts.background = makeBg(if (debtsCount > 0) "#241F14" else "#14161C", if (debtsCount > 0) "#E8C368" else "#282D3A", 20f)
 
-                  val todayDow = LocalDate.now().dayOfWeek.value
+                  val onlyDops = ScheduleRepository.isOnlyDopsMode(this)
+                  btnOnlyDops.text = if (onlyDops) "ТОЛЬКО ДОПЫ" else "ДОПЫ"
+                  btnOnlyDops.setTextColor(Color.parseColor(if (onlyDops) "#FFFFFF" else "#B8BEC9"))
+                  btnOnlyDops.background = makeBg(if (onlyDops) "#24181E" else "#14171F", if (onlyDops) "#E88CA8" else "#2A2F3B", 12f)
+
+                  val today = LocalDate.now()
+                  val todayDow = today.dayOfWeek.value
+                  val tomorrow = today.plusDays(1)
+                  val tomorrowDow = tomorrow.dayOfWeek.value
                   val now = LocalTime.now()
                   val nowMin = now.hour * 60 + now.minute
                   val nowSecTotal = now.hour * 3600 + now.minute * 60 + now.second
 
-                  val isViewingToday = (selectedDay == todayDow)
-                  btnResetToday.visibility = if (isViewingToday && ScheduleRepository.hasTodayChanges(this)) View.VISIBLE else View.GONE
+                  val selectedDate = ScheduleRepository.resolveDateForDow(selectedDay)
+                  val isViewingToday = (selectedDate == today)
+                  val isViewingTomorrow = (selectedDate == tomorrow)
+
+                  tvHint.text = when {
+                      isViewingTomorrow -> "Открыто ЗАВТРА (${ScheduleRepository.dayShortRu(selectedDay)}) • свайп для смены"
+                      isViewingToday -> "СЕГОДНЯ • зажми карточку для действий"
+                      else -> "Свайп влево/вправо для смены дня"
+                  }
+
+                  btnResetDate.visibility = if (selectedDate != null && ScheduleRepository.hasChangesOnDate(this, selectedDate)) View.VISIBLE else View.GONE
 
                   val todayLessons = if (todayDow in 1..6) {
-                      ScheduleRepository.getForDay(this, todayDow, applyTodayReplacements = true)
-                          .filter { !ScheduleRepository.isSkippedToday(this, it.id) }
+                      ScheduleRepository.getForDay(this, todayDow, dateOverride = today)
+                          .filter { !ScheduleRepository.isSkippedOnDate(this, today, it.id) }
                   } else emptyList()
 
                   val current = todayLessons.firstOrNull { nowMin >= it.startMin && nowMin < it.endMin }
@@ -1147,8 +1361,10 @@ jobs:
                       tvBannerStatus.text = "ДЕНЬ ЗАКРЫТ"
                       tvBannerStatus.setTextColor(Color.parseColor("#88C9A1"))
                       tvBannerTitle.text = ScheduleRepository.finishedWish(todayDow)
-                      val tomorrowDow = if (todayDow == 7) 1 else todayDow + 1
-                      val tList = if (tomorrowDow in 1..6) ScheduleRepository.getForDay(this, tomorrowDow) else emptyList()
+                      val tList = if (tomorrowDow in 1..6) {
+                          ScheduleRepository.getForDay(this, tomorrowDow, dateOverride = tomorrow)
+                              .filter { !ScheduleRepository.isSkippedOnDate(this, tomorrow, it.id) }
+                      } else emptyList()
                       tvBannerSub.text = if (tList.isNotEmpty()) {
                           "Завтра (${ScheduleRepository.dayShortRu(tomorrowDow)}) к ${LessonSlot.formatMin(tList.first().startMin)}: ${tList.first().subject}"
                       } else {
@@ -1159,9 +1375,11 @@ jobs:
                   for ((dow, chip) in dayChips) {
                       val isSel = (dow == selectedDay)
                       val isToday = (dow == todayDow)
+                      val isTom = (dow == tomorrowDow && autoSwitchedToTomorrow)
                       val stroke = when {
                           isSel -> "#7EB6D9"
                           isToday -> "#88C9A1"
+                          isTom -> "#4D6D82"
                           else -> "#232732"
                       }
                       chip.background = makeBg(if (isSel) "#1A232E" else "#13151B", stroke, 16f)
@@ -1169,10 +1387,22 @@ jobs:
                   }
 
                   lessonsContainer.removeAllViews()
-                  val list = ScheduleRepository.getForDay(this, selectedDay, applyTodayReplacements = isViewingToday)
+                  val list = ScheduleRepository.getForDay(this, selectedDay, dateOverride = selectedDate)
+
+                  if (list.isEmpty()) {
+                      val tvNone = TextView(this).apply {
+                          text = if (onlyDops) "На этот день допов нет" else "Занятий нет"
+                          setTextColor(Color.parseColor("#8A909E"))
+                          textSize = 13f
+                          gravity = Gravity.CENTER
+                          setPadding(0, 60, 0, 60)
+                      }
+                      lessonsContainer.addView(tvNone)
+                      return
+                  }
 
                   for (slot in list) {
-                      val skipped = isViewingToday && ScheduleRepository.isSkippedToday(this, slot.id)
+                      val skipped = selectedDate != null && ScheduleRepository.isSkippedOnDate(this, selectedDate, slot.id)
                       val isNow = isViewingToday && !skipped && (nowMin >= slot.startMin && nowMin < slot.endMin)
                       val isPast = isViewingToday && !skipped && (nowMin >= slot.endMin)
                       val debtNote = ScheduleRepository.getDebtNote(this, slot.subject)
@@ -1195,7 +1425,7 @@ jobs:
                           background = makeBg(if (isNow) "#181D26" else "#12141A", strokeHex, 22f)
                           setOnLongClickListener {
                               it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                              showBeautifulActionSheet(slot, isViewingToday, skipped)
+                              showBeautifulActionSheet(slot, selectedDate, skipped)
                               true
                           }
                       }
@@ -1253,7 +1483,7 @@ jobs:
                   }
               }
 
-              private fun showBeautifulActionSheet(slot: LessonSlot, isToday: Boolean, isSkipped: Boolean) {
+              private fun showBeautifulActionSheet(slot: LessonSlot, targetDate: LocalDate?, isSkipped: Boolean) {
                   val dialog = buildBottomSheetDialog()
                   val container = makeSheetContainer()
 
@@ -1265,8 +1495,14 @@ jobs:
                       bottomMargin = 24
                   })
 
+                  val dateBadge = when (targetDate) {
+                      LocalDate.now() -> "СЕГОДНЯ"
+                      LocalDate.now().plusDays(1) -> "ЗАВТРА"
+                      else -> ScheduleRepository.dayNameRu(slot.dayOfWeek)
+                  }
+
                   val tvSub = TextView(this).apply {
-                      text = "${ScheduleRepository.dayNameRu(slot.dayOfWeek)}  •  ${slot.timeRange()}"
+                      text = "$dateBadge  •  ${slot.timeRange()}"
                       setTextColor(Color.parseColor("#8A909E"))
                       textSize = 10f
                       letterSpacing = 0.08f
@@ -1282,14 +1518,15 @@ jobs:
                   container.addView(tvSub)
                   container.addView(tvTitle)
 
-                  if (isToday) {
+                  if (targetDate != null) {
+                      val whenWord = if (targetDate == LocalDate.now()) "НА СЕГОДНЯ" else "НА ЗАВТРА"
                       container.addView(makeSheetButton(
-                          title = if (isSkipped) "ВЕРНУТЬ В РАСПИСАНИЕ" else "СКИПНУТЬ НА СЕГОДНЯ",
-                          sub = if (isSkipped) "Урок снова отобразится на виджете и в таймере" else "Убрать только на сегодня, завтра вернётся сам",
+                          title = if (isSkipped) "ВЕРНУТЬ В РАСПИСАНИЕ" else "СКИПНУТЬ $whenWord",
+                          sub = if (isSkipped) "Занятие снова появится в расписании и виджете" else "Убрать разово, на следующей неделе вернётся само",
                           fillHex = if (isSkipped) "#15231C" else "#2B1418",
                           strokeHex = if (isSkipped) "#88C9A1" else "#E85D6C"
                       ) {
-                          ScheduleRepository.toggleSkipToday(this, slot.id)
+                          ScheduleRepository.toggleSkipOnDate(this, targetDate, slot.id)
                           ScheduleWidgetProvider.updateAllWidgets(this)
                           renderDay()
                           dialog.dismiss()
@@ -1297,35 +1534,35 @@ jobs:
 
                       container.addView(makeSheetButton(
                           title = "УЙТИ РАНЬШЕ (СКИПНУТЬ ВСЁ ПОСЛЕ)",
-                          sub = "Отменить все оставшиеся уроки и допы после этого",
+                          sub = "Отменить все оставшиеся пары $whenWord после этой",
                           fillHex = "#24141A",
                           strokeHex = "#E85D6C"
                       ) {
-                          ScheduleRepository.skipAllAfterToday(this, slot.dayOfWeek, slot.id)
+                          ScheduleRepository.skipAllAfterOnDate(this, targetDate, slot.dayOfWeek, slot.id)
                           ScheduleWidgetProvider.updateAllWidgets(this)
                           renderDay()
-                          Toast.makeText(this, "Оставшиеся занятия на сегодня скипнуты", Toast.LENGTH_SHORT).show()
+                          Toast.makeText(this, "Оставшиеся занятия скипнуты", Toast.LENGTH_SHORT).show()
                           dialog.dismiss()
                       })
 
                       container.addView(makeSheetButton(
-                          title = "ЗАМЕНА / ПЕРЕНОС ВРЕМЕНИ НА СЕГОДНЯ",
-                          sub = "Поменять предмет, кабинет или время на текущую дату",
+                          title = "ЗАМЕНА / ПЕРЕНОС ВРЕМЕНИ $whenWord",
+                          sub = "Поменять предмет, кабинет или время на эту дату",
                           fillHex = "#141E26",
                           strokeHex = "#7EB6D9"
                       ) {
                           dialog.dismiss()
-                          showReplaceSheet(slot)
+                          showReplaceSheet(slot, targetDate)
                       })
 
                       if (slot.isReplaced) {
                           container.addView(makeSheetButton(
-                              title = "СБРОСИТЬ ЗАМЕНУ НА СЕГОДНЯ",
+                              title = "СБРОСИТЬ ЗАМЕНУ $whenWord",
                               sub = "Вернуть штатный урок и время звонка",
                               fillHex = "#161920",
                               strokeHex = "#3A4150"
                           ) {
-                              ScheduleRepository.clearReplacementToday(this, slot.id)
+                              ScheduleRepository.clearReplacementForDate(this, targetDate, slot.id)
                               ScheduleWidgetProvider.updateAllWidgets(this)
                               renderDay()
                               dialog.dismiss()
@@ -1416,11 +1653,12 @@ jobs:
                   presentBottomSheet(dialog, container)
               }
 
-              private fun showReplaceSheet(slot: LessonSlot) {
+              private fun showReplaceSheet(slot: LessonSlot, targetDate: LocalDate) {
                   val dialog = buildBottomSheetDialog()
                   val container = makeSheetContainer()
+                  val whenWord = if (targetDate == LocalDate.now()) "на сегодня" else "на завтра"
                   val tvTitle = TextView(this).apply {
-                      text = "Замена / перенос на сегодня"
+                      text = "Замена / перенос $whenWord"
                       setTextColor(Color.parseColor("#FFFFFF"))
                       textSize = 17f
                       setTypeface(null, Typeface.BOLD)
@@ -1444,7 +1682,7 @@ jobs:
                   container.addView(timeRow)
 
                   val btnApply = TextView(this).apply {
-                      text = "ПРИМЕНИТЬ НА СЕГОДНЯ"
+                      text = "ПРИМЕНИТЬ ${whenWord.uppercase()}"
                       gravity = Gravity.CENTER
                       textSize = 11.5f
                       setTypeface(null, Typeface.BOLD)
@@ -1454,8 +1692,8 @@ jobs:
                       setOnClickListener {
                           val sMin = LessonSlot.parseMin(etStart.text.toString())
                           val eMin = LessonSlot.parseMin(etEnd.text.toString()).coerceAtLeast(sMin + 15)
-                          ScheduleRepository.setReplacementToday(
-                              this@MainActivity, slot.id,
+                          ScheduleRepository.setReplacementForDate(
+                              this@MainActivity, targetDate, slot.id,
                               etSubj.text.toString().trim(),
                               etRoom.text.toString().trim(),
                               sMin, eMin
