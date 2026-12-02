@@ -61,8 +61,8 @@ jobs:
                   applicationId = "com.sava.egeschedule"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 5
-                  versionName = "5.0"
+                  versionCode = 6
+                  versionName = "5.1"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -1255,11 +1255,7 @@ jobs:
 
               private fun showBeautifulActionSheet(slot: LessonSlot, isToday: Boolean, isSkipped: Boolean) {
                   val dialog = buildBottomSheetDialog()
-                  val container = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      setPadding(42, 34, 42, 46)
-                      background = makeTopSheetBg()
-                  }
+                  val container = makeSheetContainer()
 
                   val handle = View(this).apply {
                       background = makeBg("#2F3542", "#2F3542", 10f)
@@ -1362,17 +1358,12 @@ jobs:
                       })
                   }
 
-                  dialog.setContentView(container)
-                  dialog.show()
+                  presentBottomSheet(dialog, container)
               }
 
               private fun showDebtSheet(subject: String) {
                   val dialog = buildBottomSheetDialog()
-                  val container = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      setPadding(42, 36, 42, 48)
-                      background = makeTopSheetBg()
-                  }
+                  val container = makeSheetContainer()
                   val tvTitle = TextView(this).apply {
                       text = "Долг / заметка: $subject"
                       setTextColor(Color.parseColor("#FFFFFF"))
@@ -1422,17 +1413,12 @@ jobs:
                   btnRow.addView(btnSave, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 14 })
                   container.addView(btnRow)
 
-                  dialog.setContentView(container)
-                  dialog.show()
+                  presentBottomSheet(dialog, container)
               }
 
               private fun showReplaceSheet(slot: LessonSlot) {
                   val dialog = buildBottomSheetDialog()
-                  val container = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      setPadding(42, 36, 42, 48)
-                      background = makeTopSheetBg()
-                  }
+                  val container = makeSheetContainer()
                   val tvTitle = TextView(this).apply {
                       text = "Замена / перенос на сегодня"
                       setTextColor(Color.parseColor("#FFFFFF"))
@@ -1481,17 +1467,12 @@ jobs:
                   }
                   container.addView(btnApply, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = 20 })
 
-                  dialog.setContentView(container)
-                  dialog.show()
+                  presentBottomSheet(dialog, container)
               }
 
               private fun showAllDebtsSheet() {
                   val dialog = buildBottomSheetDialog()
-                  val container = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      setPadding(42, 36, 42, 48)
-                      background = makeTopSheetBg()
-                  }
+                  val container = makeSheetContainer()
                   val debts = ScheduleRepository.getAllDebts(this)
                   val tvTitle = TextView(this).apply {
                       text = if (debts.isEmpty()) "Долгов нет" else "Открытые долги (${debts.size})"
@@ -1522,17 +1503,12 @@ jobs:
                           })
                       }
                   }
-                  dialog.setContentView(container)
-                  dialog.show()
+                  presentBottomSheet(dialog, container)
               }
 
               private fun showAddExtraSheet() {
                   val dialog = buildBottomSheetDialog()
-                  val container = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      setPadding(42, 36, 42, 48)
-                      background = makeTopSheetBg()
-                  }
+                  val container = makeSheetContainer()
                   val tvTitle = TextView(this).apply {
                       text = "Добавить регулярный доп"
                       setTextColor(Color.parseColor("#FFFFFF"))
@@ -1588,17 +1564,35 @@ jobs:
                   }
                   container.addView(btnAdd, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = 20 })
 
-                  dialog.setContentView(container)
-                  dialog.show()
+                  presentBottomSheet(dialog, container)
               }
 
               private fun buildBottomSheetDialog(): Dialog {
                   return Dialog(this).apply {
                       requestWindowFeature(Window.FEATURE_NO_TITLE)
-                      window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-                      window?.setGravity(Gravity.BOTTOM)
-                      window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
                   }
+              }
+
+              private fun makeSheetContainer(): LinearLayout {
+                  val fullW = resources.displayMetrics.widthPixels
+                  return LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      minimumWidth = fullW
+                      setPadding(42, 34, 42, 48)
+                      background = makeTopSheetBg()
+                  }
+              }
+
+              private fun presentBottomSheet(dialog: Dialog, container: LinearLayout) {
+                  val fullW = resources.displayMetrics.widthPixels
+                  dialog.setContentView(container, LinearLayout.LayoutParams(fullW, LinearLayout.LayoutParams.WRAP_CONTENT))
+                  dialog.window?.apply {
+                      setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                      decorView.setPadding(0, 0, 0, 0)
+                      setGravity(Gravity.BOTTOM)
+                      setLayout(fullW, WindowManager.LayoutParams.WRAP_CONTENT)
+                  }
+                  dialog.show()
               }
 
               private fun makeSheetButton(title: String, sub: String, fillHex: String, strokeHex: String, onClick: () -> Unit): LinearLayout {
