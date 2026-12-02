@@ -61,8 +61,8 @@ jobs:
                   applicationId = "com.sava.egeschedule"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 7
-                  versionName = "5.2"
+                  versionCode = 8
+                  versionName = "5.3"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -343,6 +343,16 @@ jobs:
                       val m = (totalMin % 60).coerceIn(0, 59)
                       return String.format("%02d:%02d", h, m)
                   }
+                  fun formatDurationRu(totalMin: Int): String {
+                      val mClean = totalMin.coerceAtLeast(0)
+                      val h = mClean / 60
+                      val m = mClean % 60
+                      return when {
+                          h > 0 && m > 0 -> "$h ч $m мин"
+                          h > 0 -> "$h ч"
+                          else -> "$m мин"
+                      }
+                  }
               }
           }
 
@@ -598,18 +608,6 @@ jobs:
                   editor.apply()
               }
 
-              fun formatDayForShare(context: Context, dayOfWeek: Int, targetDate: LocalDate?): String {
-                  val list = getForDay(context, dayOfWeek, dateOverride = targetDate)
-                      .filter { targetDate == null || !isSkippedOnDate(context, targetDate, it.id) }
-                  val header = "11А • ${dayNameRu(dayOfWeek)}"
-                  if (list.isEmpty()) return "$header\nЗанятий нет"
-                  val lines = list.map { slot ->
-                      val room = if (slot.room.isNotBlank()) " (каб. ${slot.room})" else ""
-                      "${slot.numberLabel}. ${slot.subject} — ${slot.timeRange()}$room"
-                  }
-                  return "$header\n" + lines.joinToString("\n")
-              }
-
               fun dayNameRu(dayOfWeek: Int): String = when (dayOfWeek) {
                   1 -> "ПОНЕДЕЛЬНИК"
                   2 -> "ВТОРНИК"
@@ -791,8 +789,10 @@ jobs:
                           views.setChronometer(R.id.chr_w_timer, SystemClock.elapsedRealtime() + remMillis, null, true)
 
                           val nextStr = if (next != null) {
+                              val gap = next.startMin - current.endMin
+                              val gapTag = if (gap > 25) " (окно ${LessonSlot.formatDurationRu(gap)})" else ""
                               val nRoom = if (next.room.isNotBlank()) " (каб. ${next.room})" else ""
-                              "Далее: ${next.subject} в ${LessonSlot.formatMin(next.startMin)}$nRoom"
+                              "Далее: ${next.subject} в ${LessonSlot.formatMin(next.startMin)}$nRoom$gapTag"
                           } else {
                               "Последнее занятие на сегодня"
                           }
@@ -801,7 +801,10 @@ jobs:
                           bindMiniSkip(context, views, current.id)
                       } else if (next != null) {
                           nextTriggerMin = next.startMin
-                          val isMorning = activeLessons.firstOrNull()?.id == next.id
+                          val prev = activeLessons.lastOrNull { it.endMin <= nowMin }
+                          val isMorning = (prev == null)
+                          val gapTotal = if (prev != null) (next.startMin - prev.endMin) else 0
+                          val isWindow = (!isMorning && gapTotal > 25)
                           val hasDebt = ScheduleRepository.getDebtNote(context, next.subject).isNotBlank()
                           val debtTag = if (hasDebt) " • ДОЛГ" else ""
 
@@ -812,16 +815,24 @@ jobs:
                               views.setViewVisibility(R.id.chr_w_timer, View.GONE)
                           } else {
                               val remMillis = ((next.startMin * 60 - nowSecTotal).coerceAtLeast(1)) * 1000L
-                              views.setTextViewText(R.id.tv_w_status, "ПЕРЕМЕНА$debtTag")
+                              val label = if (isWindow) "ОКНО" else "ПЕРЕМЕНА"
+                              views.setTextViewText(R.id.tv_w_status, "$label$debtTag")
                               views.setTextColor(R.id.tv_w_status, Color.parseColor(if (hasDebt) "#E8C368" else "#88C9A1"))
                               views.setViewVisibility(R.id.chr_w_timer, View.VISIBLE)
                               views.setChronometer(R.id.chr_w_timer, SystemClock.elapsedRealtime() + remMillis, null, true)
                           }
 
-                          views.setTextViewText(R.id.tv_w_title, "Далее: ${next.subject}")
+                          views.setTextViewText(R.id.tv_w_title, if (isWindow) "Свободно до ${LessonSlot.formatMin(next.startMin)}" else "Далее: ${next.subject}")
                           val roomStr = if (next.room.isNotBlank()) "  •  каб. ${next.room}" else ""
-                          views.setTextViewText(R.id.tv_w_sub, "Начало в ${LessonSlot.formatMin(next.startMin)}$roomStr")
-                          views.setProgressBar(R.id.pb_w_progress, 100, 0, false)
+                          views.setTextViewText(
+                              R.id.tv_w_sub,
+                              if (isWindow) "${next.subject}$roomStr  •  всего ${LessonSlot.formatDurationRu(gapTotal)}"
+                              else "Начало в ${LessonSlot.formatMin(next.startMin)}$roomStr"
+                          )
+                          val barPct = if (isWindow && gapTotal > 0) {
+                              (((nowMin - prev!!.endMin).coerceIn(0, gapTotal)) * 100) / gapTotal
+                          } else 0
+                          views.setProgressBar(R.id.pb_w_progress, 100, barPct, false)
 
                           val afterNext = activeLessons.firstOrNull { it.startMin > next.startMin }
                           val afterStr = if (afterNext != null) {
@@ -959,9 +970,6 @@ jobs:
           import android.Manifest
           import android.app.Activity
           import android.app.Dialog
-          import android.content.ClipData
-          import android.content.ClipboardManager
-          import android.content.Context
           import android.content.pm.PackageManager
           import android.graphics.Color
           import android.graphics.Paint
@@ -1184,7 +1192,7 @@ jobs:
                       textSize = 9.5f
                       letterSpacing = 0.06f
                       setTypeface(null, Typeface.BOLD)
-                      setPadding(14, 6, 14, 6)
+                      setPadding(16, 7, 16, 7)
                       background = makeBg("#14171F", "#2A2F3B", 12f)
                       setOnClickListener {
                           it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -1199,7 +1207,7 @@ jobs:
                       textSize = 9.5f
                       letterSpacing = 0.06f
                       setTypeface(null, Typeface.BOLD)
-                      setPadding(14, 6, 14, 6)
+                      setPadding(16, 7, 16, 7)
                       background = makeBg("#231417", "#E85D6C", 12f)
                       visibility = View.GONE
                       setOnClickListener {
@@ -1211,27 +1219,9 @@ jobs:
                           Toast.makeText(this@MainActivity, "Скипы и замены сброшены", Toast.LENGTH_SHORT).show()
                       }
                   }
-                  val btnCopyDay = TextView(this).apply {
-                      text = "КОПИРОВАТЬ"
-                      setTextColor(Color.parseColor("#B8BEC9"))
-                      textSize = 9.5f
-                      letterSpacing = 0.06f
-                      setTypeface(null, Typeface.BOLD)
-                      setPadding(14, 6, 14, 6)
-                      background = makeBg("#14171F", "#2A2F3B", 12f)
-                      setOnClickListener {
-                          it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                          val targetDate = ScheduleRepository.resolveDateForDow(selectedDay)
-                          val text = ScheduleRepository.formatDayForShare(this@MainActivity, selectedDay, targetDate)
-                          val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                          cm.setPrimaryClip(ClipData.newPlainText("schedule", text))
-                          Toast.makeText(this@MainActivity, "Расписание скопировано", Toast.LENGTH_SHORT).show()
-                      }
-                  }
                   hintRow.addView(tvHint)
                   hintRow.addView(btnOnlyDops, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = 8 })
-                  hintRow.addView(btnResetDate, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = 8 })
-                  hintRow.addView(btnCopyDay)
+                  hintRow.addView(btnResetDate)
                   root.addView(hintRow)
 
                   val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
@@ -1296,9 +1286,9 @@ jobs:
                   val isViewingTomorrow = (selectedDate == tomorrow)
 
                   tvHint.text = when {
-                      isViewingTomorrow -> "Открыто ЗАВТРА (${ScheduleRepository.dayShortRu(selectedDay)}) • свайп для смены"
-                      isViewingToday -> "СЕГОДНЯ • зажми карточку для действий"
-                      else -> "Свайп влево/вправо для смены дня"
+                      isViewingTomorrow -> "ЗАВТРА (${ScheduleRepository.dayShortRu(selectedDay)}) • свайп для смены"
+                      isViewingToday -> "СЕГОДНЯ • зажми карточку"
+                      else -> "Свайп для смены дня"
                   }
 
                   btnResetDate.visibility = if (selectedDate != null && ScheduleRepository.hasChangesOnDate(this, selectedDate)) View.VISIBLE else View.GONE
@@ -1320,12 +1310,9 @@ jobs:
                       pbDayProgress.progress = dayPct
 
                       val leftToFinish = (lastEnd - nowMin).coerceAtLeast(0)
-                      val hLeft = leftToFinish / 60
-                      val mLeft = leftToFinish % 60
                       val leftStr = when {
                           leftToFinish == 0 -> "Учебный день завершён"
-                          hLeft > 0 -> "До конца дня: $hLeft ч $mLeft мин"
-                          else -> "До конца дня: $mLeft мин"
+                          else -> "До конца дня: ${LessonSlot.formatDurationRu(leftToFinish)}"
                       }
                       tvDayProgressLabel.text = "ПРОГРЕСС ДНЯ: $dayPct%  •  $leftStr"
                   } else {
@@ -1343,18 +1330,23 @@ jobs:
                       val r = if (current.room.isNotBlank()) "  •  каб. ${current.room}" else ""
                       tvBannerSub.text = "${current.timeRange()}$r"
                   } else if (next != null) {
-                      val isMorning = todayLessons.firstOrNull()?.id == next.id
+                      val prev = todayLessons.lastOrNull { it.endMin <= nowMin }
+                      val isMorning = (prev == null)
+                      val gapTotal = if (prev != null) (next.startMin - prev.endMin) else 0
+                      val isWindow = (!isMorning && gapTotal > 25)
                       val debtFlag = if (ScheduleRepository.getDebtNote(this, next.subject).isNotBlank()) "  •  ДОЛГ" else ""
+
                       if (isMorning) {
                           val wait = (next.startMin - nowMin).coerceAtLeast(1)
-                          tvBannerStatus.text = "ДО НАЧАЛА: $wait МИН$debtFlag"
+                          tvBannerStatus.text = "ДО НАЧАЛА: ${LessonSlot.formatDurationRu(wait)}$debtFlag"
                       } else {
                           val remSec = (next.startMin * 60 - nowSecTotal).coerceAtLeast(0)
                           val timerStr = String.format("%02d:%02d", remSec / 60, remSec % 60)
-                          tvBannerStatus.text = "ПЕРЕМЕНА • $timerStr$debtFlag"
+                          val tag = if (isWindow) "ОКНО" else "ПЕРЕМЕНА"
+                          tvBannerStatus.text = "$tag • $timerStr$debtFlag"
                       }
                       tvBannerStatus.setTextColor(Color.parseColor("#88C9A1"))
-                      tvBannerTitle.text = "Далее: ${next.subject}"
+                      tvBannerTitle.text = if (isWindow) "Свободно ${LessonSlot.formatDurationRu(gapTotal)} • Далее: ${next.subject}" else "Далее: ${next.subject}"
                       val r = if (next.room.isNotBlank()) "  •  каб. ${next.room}" else ""
                       tvBannerSub.text = "Начало в ${LessonSlot.formatMin(next.startMin)}$r"
                   } else {
@@ -1401,8 +1393,54 @@ jobs:
                       return
                   }
 
+                  var lastActiveEndMin: Int? = null
+
                   for (slot in list) {
                       val skipped = selectedDate != null && ScheduleRepository.isSkippedOnDate(this, selectedDate, slot.id)
+
+                      // Вставляем карточку окна (свободного времени), если разрыв между активными парами > 25 минут
+                      if (!skipped && lastActiveEndMin != null) {
+                          val gap = slot.startMin - lastActiveEndMin!!
+                          if (gap > 25) {
+                              val isWindowNow = isViewingToday && (nowMin >= lastActiveEndMin!! && nowMin < slot.startMin)
+                              val isWindowPast = isViewingToday && (nowMin >= slot.startMin)
+                              val winCard = LinearLayout(this).apply {
+                                  orientation = LinearLayout.HORIZONTAL
+                                  gravity = Gravity.CENTER_VERTICAL
+                                  setPadding(24, 14, 22, 14)
+                                  alpha = if (isWindowPast) 0.50f else 1.0f
+                                  background = makeBg(if (isWindowNow) "#14231C" else "#101514", "#88C9A1", 18f)
+                              }
+                              val winBadge = TextView(this).apply {
+                                  text = "ОКНО"
+                                  textSize = 9.5f
+                                  gravity = Gravity.CENTER
+                                  setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+                                  setTextColor(Color.parseColor("#88C9A1"))
+                                  background = makeBg("#14231C", "#2D4A3B", 12f)
+                              }
+                              winCard.addView(winBadge, LinearLayout.LayoutParams(84, 56))
+
+                              val winText = TextView(this).apply {
+                                  text = "Свободно: ${LessonSlot.formatDurationRu(gap)}  (${LessonSlot.formatMin(lastActiveEndMin!!)} – ${LessonSlot.formatMin(slot.startMin)})"
+                                  setTextColor(Color.parseColor("#88C9A1"))
+                                  textSize = 12f
+                                  setTypeface(null, Typeface.BOLD)
+                                  setPadding(22, 0, 8, 0)
+                              }
+                              winCard.addView(winText)
+
+                              val winLp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                                  bottomMargin = 12
+                              }
+                              lessonsContainer.addView(winCard, winLp)
+                          }
+                      }
+
+                      if (!skipped) {
+                          lastActiveEndMin = slot.endMin
+                      }
+
                       val isNow = isViewingToday && !skipped && (nowMin >= slot.startMin && nowMin < slot.endMin)
                       val isPast = isViewingToday && !skipped && (nowMin >= slot.endMin)
                       val debtNote = ScheduleRepository.getDebtNote(this, slot.subject)
