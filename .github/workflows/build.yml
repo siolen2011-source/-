@@ -1,3 +1,5 @@
+name: Build Raspisota APK
+
 on:
   push:
   workflow_dispatch:
@@ -1395,8 +1397,8 @@ jobs:
                       setPadding(0, 22, 0, 22)
                       background = makeBg("#16231C", "#88C9A1", 18f)
                       setOnClickListener {
-                          ScheduleRepository.setDebtNote(this, subject, "")
-                          ScheduleWidgetProvider.updateAllWidgets(this)
+                          ScheduleRepository.setDebtNote(this@MainActivity, subject, "")
+                          ScheduleWidgetProvider.updateAllWidgets(this@MainActivity)
                           renderDay()
                           dialog.dismiss()
                       }
@@ -1410,8 +1412,8 @@ jobs:
                       setPadding(0, 22, 0, 22)
                       background = makeBg("#241E13", "#E8C368", 18f)
                       setOnClickListener {
-                          ScheduleRepository.setDebtNote(this, subject, et.text.toString())
-                          ScheduleWidgetProvider.updateAllWidgets(this)
+                          ScheduleRepository.setDebtNote(this@MainActivity, subject, et.text.toString())
+                          ScheduleWidgetProvider.updateAllWidgets(this@MainActivity)
                           renderDay()
                           dialog.dismiss()
                       }
@@ -1673,7 +1675,7 @@ jobs:
           EOF
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           java-version: '17'
           distribution: 'temurin'
