@@ -1962,4 +1962,3 @@ jobs:
         with:
           name: Raspisota-App
           path: app/build/outputs/apk/debug/app-debug.apk
-```[cite: 3]
