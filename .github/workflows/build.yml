@@ -396,6 +396,7 @@ jobs:
                   std("mon_4", 1, 4, "ОБЗР", "16Б"),
                   std("mon_5", 1, 5, "Математика (ВиС)", "35"),
                   std("mon_6", 1, 6, "География", "29Б"),
+                  std("mon_7_dop", 1, 7, "Доп: Русский язык", "21А", extra = true),
 
                   // ВТОРНИК (2)
                   std("tue_1", 2, 1, "Математика (Геом.)", "35А"),
@@ -424,7 +425,6 @@ jobs:
                   std("thu_4", 4, 4, "Ин.яз / Инф", "27Б / 43"),
                   std("thu_5", 4, 5, "Инф / Ин.яз", "43 / 26Б"),
                   std("thu_6", 4, 6, "Математика (Реш.гео)", "35А"),
-                  std("thu_7_dop", 4, 7, "Доп: Русский язык", "21А", extra = true),
 
                   // ПЯТНИЦА (5)
                   LessonSlot("fri_0_dop", 5, "ДОП", "Доп: Физика", "37А", LessonSlot.parseMin("08:00"), LessonSlot.parseMin("08:50"), isExtra = true),
@@ -1398,7 +1398,6 @@ jobs:
                   for (slot in list) {
                       val skipped = selectedDate != null && ScheduleRepository.isSkippedOnDate(this, selectedDate, slot.id)
 
-                      // Вставляем карточку окна (свободного времени), если разрыв между активными парами > 25 минут
                       if (!skipped && lastActiveEndMin != null) {
                           val gap = slot.startMin - lastActiveEndMin!!
                           if (gap > 25) {
@@ -1963,3 +1962,4 @@ jobs:
         with:
           name: Raspisota-App
           path: app/build/outputs/apk/debug/app-debug.apk
+```[cite: 3]
